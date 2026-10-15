@@ -35,6 +35,15 @@ girara_completion_t* cc_write(girara_session_t* session, const char* input);
 girara_completion_t* cc_bookmarks(girara_session_t* session, const char* input);
 
 /**
+ * Completion for the hldelete command - Lists all highlights on the current page.
+ *
+ * @param session The used girara session
+ * @param input The current input
+ * @return The completion object or NULL if an error occurred
+ */
+girara_completion_t* cc_highlights(girara_session_t* session, const char* input);
+
+/**
  * Completion for the export command - Creates a list of attachments
  *
  * @param session the girara session

@@ -830,7 +830,7 @@ void config_load_default(zathura_t* zathura) {
   girara_inputbar_command_add(gsession, "blist",      NULL,   cmd_bookmark_list,       NULL,          _("List all bookmarks"));
   girara_inputbar_command_add(gsession, "bjump",      NULL,   cmd_bookmark_open,       cc_bookmarks,  _("Jump to bookmark"));
   girara_inputbar_command_add(gsession, "highlight",  NULL,   cmd_highlight_create,    NULL,          _("Turn the current selection into a highlight"));
-  girara_inputbar_command_add(gsession, "hldelete",   NULL,   cmd_highlight_delete,    NULL,          _("Delete a highlight"));
+  girara_inputbar_command_add(gsession, "hldelete",   NULL,   cmd_highlight_delete,    cc_highlights, _("Delete a highlight"));
   girara_inputbar_command_add(gsession, "hllist",     NULL,   cmd_highlight_list,      NULL,          _("List highlights on the current page (or 'all')"));
   girara_inputbar_command_add(gsession, "jumplist",   NULL,   cmd_jumplist_list,       NULL,          _("Show recent jumps in jumplist"));
   girara_inputbar_command_add(gsession, "close",      NULL,   cmd_close,               NULL,          _("Close current file"));
