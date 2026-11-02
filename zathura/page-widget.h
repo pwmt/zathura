@@ -101,8 +101,7 @@ double zathura_page_widget_get_scale(ZathuraPageWidget* widget);
 zathura_rectangle_t zathura_page_widget_recalc_rectangle(ZathuraPageWidget* widget, zathura_rectangle_t rectangle);
 
 /**
- * Update the widget's surface. This should only be called from the render
- * thread.
+ * Update the widget's surface on the GTK main thread.
  * @param widget the widget
  * @param surface the new surface
  * @param keep_thumbnail don't destroy when surface is NULL
