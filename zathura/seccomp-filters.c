@@ -26,13 +26,15 @@
     const int err = seccomp_rule_add(ctx, action, SCMP_SYS(call), __VA_ARGS__);                                        \
     if (err < 0) {                                                                                                     \
       girara_error("seccomp_rule_add for " G_STRINGIFY(call) " failed: %s", g_strerror(-err));                         \
-      goto out;                                                                                                        \
+      return -1;                                                                                                       \
     }                                                                                                                  \
   } while (0)
 
 #define DENY_RULE(call) ADD_RULE("kill", SCMP_ACT_KILL, call, 0)
 #define ALLOW_RULE(call) ADD_RULE("allow", SCMP_ACT_ALLOW, call, 0)
 #define ERRNO_RULE(call) ADD_RULE("errno", SCMP_ACT_ERRNO(ENOSYS), call, 0)
+
+G_DEFINE_AUTO_CLEANUP_FREE_FUNC(scmp_filter_ctx, seccomp_release, NULL)
 
 int seccomp_enable_strict_filter(zathura_t* zathura) {
   /* prevent child processes from getting more priv e.g. via setuid, capabilities, ... */
@@ -51,8 +53,8 @@ int seccomp_enable_strict_filter(zathura_t* zathura) {
   /* ENOSYS tells the calling process that the syscall is not implemented,
    * allowing for a potential fallback function to execute
    * scmp_filter_ctx ctx = seccomp_init(SCMP_ACT_ERRNO(ENOSYS));*/
-  scmp_filter_ctx ctx = seccomp_init(SCMP_ACT_KILL_PROCESS);
-  if (ctx == NULL) {
+  g_auto(scmp_filter_ctx) ctx = seccomp_init(SCMP_ACT_KILL_PROCESS);
+  if (!ctx) {
     girara_error("seccomp_init failed");
     return -1;
   }
@@ -328,22 +330,16 @@ int seccomp_enable_strict_filter(zathura_t* zathura) {
   /* synchronize the filter across all threads of the process; without this
    * the filter would only apply to the calling thread, leaving worker
    * threads created during zathura_init (e.g. the renderer pool) unsandboxed */
-  const int tsync_err = seccomp_attr_set(ctx, SCMP_FLTATR_CTL_TSYNC, 1);
-  if (tsync_err < 0) {
-    girara_error("seccomp_attr_set(TSYNC) failed: %s", g_strerror(-tsync_err));
-    goto out;
+  int err = seccomp_attr_set(ctx, SCMP_FLTATR_CTL_TSYNC, 1);
+  if (err < 0) {
+    girara_error("seccomp_attr_set(TSYNC) failed: %s", g_strerror(-err));
+    return -1;
   }
-  const int load_err = seccomp_load(ctx);
-  if (load_err < 0) {
-    girara_error("seccomp_load failed: %s", g_strerror(-load_err));
-    goto out;
-  }
-  /* free ctx after the filter has been loaded into the kernel */
-  seccomp_release(ctx);
-  return 0;
 
-out:
-  /* something went wrong */
-  seccomp_release(ctx);
-  return -1;
+  err = seccomp_load(ctx);
+  if (err < 0) {
+    girara_error("seccomp_load failed: %s", g_strerror(-err));
+    return -1;
+  }
+  return 0;
 }
