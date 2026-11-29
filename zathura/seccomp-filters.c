@@ -8,9 +8,7 @@
 #include <sys/prctl.h> /* prctl */
 #include <sys/socket.h>
 #include <fcntl.h>
-#include <stdlib.h>
 #include <errno.h>
-#include <girara/utils.h>
 #include <linux/sched.h>  /* for clone filter */
 #include <sys/mman.h>     /* for madvise arguments */
 #include <sys/ioctl.h>    /* for TCGETS, TCGETS2 and TIOCGWINSZ */
@@ -90,7 +88,7 @@ int seccomp_enable_strict_filter(zathura_t* zathura) {
   ALLOW_RULE(getuid);
   ALLOW_RULE(getrandom);         /* used by NSS for signature verification */
   ALLOW_RULE(inotify_add_watch); /* required by filemonitor feature */
-  ALLOW_RULE(inotify_init1);     /* used by filemonitor, inotify_init (glibc<2.9) */
+  ALLOW_RULE(inotify_init1);     /* used by filemonitor (glib) */
   ALLOW_RULE(inotify_rm_watch);  /* used by filemonitor */
   /* ALLOW_RULE (ioctl); specified below  */
   ALLOW_RULE(lseek);
@@ -109,7 +107,7 @@ int seccomp_enable_strict_filter(zathura_t* zathura) {
   /* ALLOW_RULE (open); specified below */
   /* ALLOW_RULE (openat); specified below */
   ALLOW_RULE(poll);
-  ALLOW_RULE(ppoll); /* AArch64 requirement */
+  ALLOW_RULE(ppoll);
   /* ALLOW_RULE (prctl); specified below  */
   ALLOW_RULE(pread64); /* equals pread */
   ALLOW_RULE(read);
@@ -121,6 +119,9 @@ int seccomp_enable_strict_filter(zathura_t* zathura) {
   ALLOW_RULE(readlinkat); /* AArch64 requirement */
   ALLOW_RULE(recvmsg);
   ALLOW_RULE(restart_syscall); /* required for wakeup after SIGSTOP or suspend */
+#if defined(__NR_riscv_hwprobe) && defined(__SNR_riscv_hwprobe)
+  ALLOW_RULE(riscv_hwprobe); /* used by libjpeg-turbo */
+#endif
   ALLOW_RULE(rseq);
   ALLOW_RULE(rt_sigaction);
   ALLOW_RULE(rt_sigprocmask);
