@@ -11,6 +11,7 @@
 #include <errno.h>
 #include <linux/sched.h>  /* for clone filter */
 #include <sys/mman.h>     /* for madvise arguments */
+#include <time.h>         /* for CLOCK_MONOTONIC */
 #include <sys/ioctl.h>    /* for TCGETS, TCGETS2 and TIOCGWINSZ */
 #include <asm/termbits.h> /* for struct termios2 used by TCGETS2 */
 
@@ -60,6 +61,7 @@ int seccomp_enable_strict_filter(zathura_t* zathura) {
   ALLOW_RULE(brk);
   /* ALLOW_RULE(clone); specified below, clone3 see comment below */
   ALLOW_RULE(clock_gettime); /* used when vDSO function is unavailable */
+  /* ALLOW_RULE(clock_nanosleep); specified below */
   ALLOW_RULE(close);
   ALLOW_RULE(epoll_create1);
   ALLOW_RULE(epoll_ctl);
@@ -68,7 +70,7 @@ int seccomp_enable_strict_filter(zathura_t* zathura) {
   ALLOW_RULE(exit_group);
   ALLOW_RULE(faccessat);
   ALLOW_RULE(faccessat2);
-  ALLOW_RULE(fallocate);
+  ALLOW_RULE(fallocate); /* used by gtk < 4.20 */
   /* ALLOW_RULE(fcntl); specified below */
 #ifdef __NR_fstat
   ALLOW_RULE(fstat); /* stat, lstat, fstatat, newfstatat */
@@ -92,10 +94,6 @@ int seccomp_enable_strict_filter(zathura_t* zathura) {
   ALLOW_RULE(inotify_rm_watch);  /* used by filemonitor */
   /* ALLOW_RULE (ioctl); specified below  */
   ALLOW_RULE(lseek);
-#if defined(__NR_lsm_get_self_attr) && defined(__SNR_lsm_get_self_attr)
-  ALLOW_RULE(lsm_get_self_attr);
-  ALLOW_RULE(lsm_list_modules);
-#endif
   ALLOW_RULE(lstat); /* used by signature verification on musl */
   /* ALLOW_RULE(madvise); specified below */
   ALLOW_RULE(memfd_create);
@@ -126,20 +124,17 @@ int seccomp_enable_strict_filter(zathura_t* zathura) {
   ALLOW_RULE(rt_sigaction);
   ALLOW_RULE(rt_sigprocmask);
   ALLOW_RULE(rt_sigreturn);
-  ALLOW_RULE(sched_yield); /* used by the cb plugin */
-  ALLOW_RULE(sendmsg);     /* ipc, used by wayland socket */
+  ALLOW_RULE(sched_getaffinity); /* used by gtk to draw cursors without the cursor-shape protocol */
+  ALLOW_RULE(sched_yield);       /* used by glib < 2.90 */
+  ALLOW_RULE(sendmsg);           /* ipc, used by wayland socket */
   ALLOW_RULE(set_robust_list);
   ALLOW_RULE(stat);
   ALLOW_RULE(statx);
   ALLOW_RULE(statfs); /* used by filemonitor, fstatfs */
   ALLOW_RULE(sysinfo);
+  ALLOW_RULE(time); /* used when vDSO function is unavailable */
   ALLOW_RULE(write);
   ALLOW_RULE(writev);
-  ALLOW_RULE(wait4);
-
-  /* required for testing only */
-  ALLOW_RULE(timer_create);
-  ALLOW_RULE(timer_delete);
 
   /* pipe2 is sometimes required for commands and search - condition appears to be triggered externally */
   ALLOW_RULE(pipe2);
@@ -203,6 +198,9 @@ int seccomp_enable_strict_filter(zathura_t* zathura) {
   ALLOW_RULE(timerfd_settime);
   ALLOW_RULE(timerfd_gettime);
   ALLOW_RULE(epoll_pwait);
+
+  /* used by gtk to draw cursors without the cursor-shape protocol */
+  ADD_RULE("allow", SCMP_ACT_ALLOW, clock_nanosleep, 1, SCMP_CMP(0, SCMP_CMP_EQ, CLOCK_MONOTONIC));
 
   /* block F_SETOWN, F_SETSIG and F_SETOWN_EX, SIGIO could signal other processes */
   ADD_RULE("allow", SCMP_ACT_ALLOW, fcntl, 1, SCMP_CMP(1, SCMP_CMP_LT, F_SETOWN));
