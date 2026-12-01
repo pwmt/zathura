@@ -132,7 +132,8 @@ int seccomp_enable_strict_filter(zathura_t* zathura) {
   ALLOW_RULE(statx);
   ALLOW_RULE(statfs); /* used by filemonitor, fstatfs */
   ALLOW_RULE(sysinfo);
-  ALLOW_RULE(time); /* used when vDSO function is unavailable */
+  ALLOW_RULE(time);  /* used when vDSO function is unavailable */
+  ALLOW_RULE(uname); /* used by NSS for signature verification */
   ALLOW_RULE(write);
   ALLOW_RULE(writev);
 
@@ -158,7 +159,6 @@ int seccomp_enable_strict_filter(zathura_t* zathura) {
     ALLOW_RULE(fchmod);
     ALLOW_RULE(sendto);
     ALLOW_RULE(umask);
-    ALLOW_RULE(uname);
     ALLOW_RULE(shmat);
     ALLOW_RULE(shmctl);
     ALLOW_RULE(shmdt);
