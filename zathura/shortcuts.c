@@ -716,6 +716,29 @@ bool sc_scroll(girara_session_t* session, girara_argument_t* argument, girara_ev
   bool scroll_wrap = false;
   girara_setting_get(session, "scroll-wrap", &scroll_wrap);
 
+  /* In single-page mode the vertical adjustment ends at the page, not the document. */
+  if (single && (argument->n == UP || argument->n == DOWN)) {
+    const double pixels = (argument->n == DOWN ? 1.0 : -1.0) * t * scroll_step;
+    if (pixels == 0) {
+      return false;
+    }
+    const bool down    = pixels > 0;
+    const double value = gtk_adjustment_get_value(vadj);
+    const double room  = down ? gtk_adjustment_get_upper(vadj) - gtk_adjustment_get_page_size(vadj) - value
+                              : value - gtk_adjustment_get_lower(vadj);
+    if (room > 1.0) {
+      position_set(zathura, pos_x, position_moved_by(vadj, pixels));
+    } else {
+      const unsigned int last = zathura_document_get_number_of_pages(zathura_get_document(zathura)) - 1;
+      if (down && (page_id < last || scroll_wrap)) {
+        page_set(zathura, page_id < last ? page_id + 1 : 0, pos_x, 0.0, false);
+      } else if (!down && (page_id > 0 || scroll_wrap)) {
+        page_set(zathura, page_id > 0 ? page_id - 1 : last, pos_x, 1.0, false);
+      }
+    }
+    return false;
+  }
+
   /* compute the direction of scrolling */
   double direction = 1.0;
   if ((argument->n == LEFT) || (argument->n == FULL_LEFT) || (argument->n == HALF_LEFT) || (argument->n == UP) ||
