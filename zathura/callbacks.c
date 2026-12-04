@@ -176,6 +176,14 @@ void cb_view_realized(GtkWidget* widget, gpointer data) {
   /* run the scale handler when the display scale changes */
   g_signal_connect(G_OBJECT(surface), "notify::scale", G_CALLBACK(cb_scale_factor), zathura);
   cb_scale_factor(NULL, NULL, zathura);
+
+  /* moving the window to another monitor can change the PPI without changing the scale */
+  g_signal_connect(G_OBJECT(surface), "enter-monitor", G_CALLBACK(cb_surface_monitor), zathura);
+  g_signal_connect(G_OBJECT(surface), "leave-monitor", G_CALLBACK(cb_surface_monitor), zathura);
+}
+
+void cb_surface_monitor(GdkSurface* UNUSED(surface), GdkMonitor* UNUSED(monitor), gpointer data) {
+  zathura_update_view_ppi(data);
 }
 
 void cb_page_layout_value_changed(girara_session_t* session, const char* name, girara_setting_type_t UNUSED(type),

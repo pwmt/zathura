@@ -61,6 +61,16 @@ void cb_scale_factor(GObject* object, GParamSpec* pspec, gpointer data);
 void cb_view_realized(GtkWidget* widget, gpointer data);
 
 /**
+ * Called when the window enters or leaves a monitor. Updates the PPI, which
+ * differs between monitors.
+ *
+ * @param surface Unused
+ * @param monitor Unused
+ * @param data The zathura instance
+ */
+void cb_surface_monitor(GdkSurface* surface, GdkMonitor* monitor, gpointer data);
+
+/**
  * This function gets called when the monitor configuration changes (e.g.
  * a monitor is plugged in or unplugged).
  *
