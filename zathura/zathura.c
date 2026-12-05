@@ -560,6 +560,7 @@ void zathura_free(zathura_t* zathura) {
 
   // free search string
   g_free(zathura->global.search_string);
+  g_free(zathura->global.index_search_string);
 
   /* free jumplist */
   zathura_jumplist_free(zathura);
