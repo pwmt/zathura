@@ -84,10 +84,10 @@ General
     Go to the next page
   K, PgUp
     Go to the previous page
-  h, k, j, l
-    Scroll to the left, down, up or right direction
-  Left, Down, Up, Right
-    Scroll to the left, down, up or right direction
+  h, j, k, l; Left, Down, Up, Right
+    Scroll left, down, up or right. In single-page mode, scrolling down at
+    the bottom of a page goes to the top of the next page; scrolling up at
+    the top goes to the bottom of the previous page.
   ^t, ^d, ^u, ^y
     Scroll a half page left, down, up or right
   t, ^f, ^b, space, <S-space>, y
