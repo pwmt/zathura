@@ -210,25 +210,16 @@ static GSpawnFlags spawn_stdin_flag(const char* file) {
   return g_strcmp0(file, "-") == 0 ? G_SPAWN_CHILD_INHERITS_STDIN : G_SPAWN_DEFAULT;
 }
 
-static GStrv build_argv_for_child(int idx, char** argv, int argc, char** orig_argv, int orig_argc, int file_idx_base) {
+static GStrv build_argv_for_child(const char* file, char** files, int nfiles, char** orig_argv) {
   GPtrArray* arr = g_ptr_array_new();
-  g_ptr_array_add(arr, g_strdup(orig_argv[0]));
-  for (int i = 1; i < orig_argc; i++) {
-    if (!g_strcmp0(orig_argv[i], "--fork")) {
-      continue;
+  for (char** arg = orig_argv; *arg != NULL; arg++) {
+    bool skip = g_strcmp0(*arg, "--fork") == 0;
+    for (int j = 0; j < nfiles; j++) {
+      skip = skip || *arg == files[j];
     }
-    bool is_file = false;
-    for (int j = 0; j < argc - file_idx_base && !is_file; j++) {
-      if (!g_strcmp0(orig_argv[i], argv[file_idx_base + j])) {
-        is_file = true;
-      }
+    if (!skip || *arg == file) {
+      g_ptr_array_add(arr, g_strdup(*arg));
     }
-    if (!is_file) {
-      g_ptr_array_add(arr, g_strdup(orig_argv[i]));
-    }
-  }
-  if (idx > 0) {
-    g_ptr_array_add(arr, g_strdup(argv[idx]));
   }
   g_ptr_array_add(arr, NULL);
   return (GStrv)g_ptr_array_free(arr, FALSE);
@@ -306,8 +297,8 @@ GIRARA_VISIBLE int main(int argc, char* argv[]) {
   g_autoptr(GOptionContext) context = g_option_context_new(" [file1] [file2] [...]");
   g_option_context_add_main_entries(context, entries, NULL);
 
-  const int orig_argc     = argc;
-  g_auto(GStrv) orig_argv = g_strdupv(argv);
+  /* keep the original arguments to pass them on and find the files in them by pointer */
+  g_autofree char** orig_argv = g_memdup2(argv, sizeof(char*) * (argc + 1));
 
   g_autoptr(GError) error = NULL;
   if (!g_option_context_parse(context, &argc, &argv, &error)) {
@@ -350,22 +341,22 @@ GIRARA_VISIBLE int main(int argc, char* argv[]) {
     return -1;
   }
 
-  /* g_option_context_parse has some funny (documented) behavior:
-   * * for "-- a b c" you get no -- in argv
-   * * for "-- --" you get -- in argv twice
-   * * for "-- -a" you get -- in argv
-   *
-   * So if there is one -- in argv, we need to ignore it. */
-  const bool has_double_dash = argc > 1 && !g_strcmp0(argv[1], "--");
-  const int file_idx_base    = has_double_dash ? 2 : 1;
+  /* g_option_context_parse can leave the "--" separator in argv */
+  for (int i = 1; i < argc; i++) {
+    if (g_strcmp0(argv[i], "--") == 0) {
+      memmove(&argv[i], &argv[i + 1], sizeof(char*) * (argc - i));
+      argc--;
+      break;
+    }
+  }
 
-  int file_idx = argc > file_idx_base ? file_idx_base : 0;
+  int file_idx = argc > 1 ? 1 : 0;
   /* If more than one file, fork an instance for each. */
-  if (!print_version && argc > file_idx_base + 1) {
+  if (!print_version && argc > 2) {
     g_autoptr(girara_list_t) child_pids = girara_list_new();
 
-    for (int idx = file_idx_base; idx < argc; ++idx) {
-      g_auto(GStrv) spawn_argv = build_argv_for_child(idx, argv, argc, orig_argv, orig_argc, file_idx_base);
+    for (int idx = 1; idx < argc; ++idx) {
+      g_auto(GStrv) spawn_argv = build_argv_for_child(argv[idx], &argv[1], argc - 1, orig_argv);
       GPid pid;
       if (!g_spawn_async(NULL, spawn_argv, NULL,
                          G_SPAWN_SEARCH_PATH | (forkback ? G_SPAWN_DEFAULT : G_SPAWN_DO_NOT_REAP_CHILD) |
@@ -388,8 +379,8 @@ GIRARA_VISIBLE int main(int argc, char* argv[]) {
   }
 
   /* Fork into the background if the user really wants to ... */
-  if (!print_version && forkback && file_idx < file_idx_base + 1) {
-    g_auto(GStrv) spawn_argv = build_argv_for_child(file_idx, argv, argc, orig_argv, orig_argc, file_idx_base);
+  if (!print_version && forkback) {
+    g_auto(GStrv) spawn_argv = build_argv_for_child(file_idx ? argv[file_idx] : NULL, &argv[1], argc - 1, orig_argv);
     if (!g_spawn_async(NULL, spawn_argv, NULL,
                        G_SPAWN_SEARCH_PATH | spawn_stdin_flag(file_idx != 0 ? argv[file_idx] : NULL),
                        start_process_group, NULL, NULL, &error)) {
