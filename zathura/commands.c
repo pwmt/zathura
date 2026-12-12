@@ -475,6 +475,20 @@ bool cmd_search(girara_session_t* session, const char* input, girara_argument_t*
   return true;
 }
 
+bool cmd_search_dispatch(girara_session_t* session, const char* input, girara_argument_t* argument) {
+  g_return_val_if_fail(session != NULL, false);
+  g_return_val_if_fail(argument != NULL, false);
+  g_return_val_if_fail(session->global.data != NULL, false);
+  zathura_t* zathura = session->global.data;
+
+  /* in index mode / and ? search the index entries instead of the document */
+  if (girara_mode_get(session) == zathura->modes.index) {
+    return index_search(zathura, input, argument->n);
+  }
+
+  return cmd_search(session, input, argument);
+}
+
 bool cmd_export(girara_session_t* session, girara_list_t* argument_list) {
   g_return_val_if_fail(session != NULL && argument_list != NULL, false);
   g_return_val_if_fail(session->global.data != NULL, false);

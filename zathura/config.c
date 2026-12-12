@@ -158,8 +158,8 @@ static void cb_incsearch_changed(girara_session_t* session, const char* UNUSED(n
   g_return_if_fail(session->global.data != NULL);
 
   bool inc_search = *(const bool*)value;
-  girara_special_command_add(session, '/', cmd_search, inc_search, FORWARD, NULL);
-  girara_special_command_add(session, '?', cmd_search, inc_search, BACKWARD, NULL);
+  girara_special_command_add(session, '/', cmd_search_dispatch, inc_search, FORWARD, NULL);
+  girara_special_command_add(session, '?', cmd_search_dispatch, inc_search, BACKWARD, NULL);
 }
 
 static void cb_window_statbusbar_changed(girara_session_t* session, const char* name,
@@ -704,6 +704,10 @@ void config_load_default(zathura_t* zathura) {
   girara_shortcut_add(gsession, GDK_CONTROL_MASK, GDK_KEY_j,            NULL, sc_navigate_index, INDEX, SELECT,             NULL);
   girara_shortcut_add(gsession, 0,                0,                    "gg", sc_navigate_index, INDEX, TOP,                NULL);
   girara_shortcut_add(gsession, 0,                0,                    "G",  sc_navigate_index, INDEX, BOTTOM,             NULL);
+  girara_shortcut_add(gsession, 0,                GDK_KEY_slash,        NULL, sc_focus_inputbar, INDEX, 0,                  "/");
+  girara_shortcut_add(gsession, 0,                GDK_KEY_question,     NULL, sc_focus_inputbar, INDEX, 0,                  "?");
+  girara_shortcut_add(gsession, 0,                GDK_KEY_n,            NULL, sc_search,         INDEX, FORWARD,            NULL);
+  girara_shortcut_add(gsession, 0,                GDK_KEY_N,            NULL, sc_search,         INDEX, BACKWARD,           NULL);
   girara_shortcut_add(gsession, 0,                GDK_KEY_Escape,       NULL, sc_toggle_index,   INDEX, 0,                  NULL);
   girara_shortcut_add(gsession, GDK_CONTROL_MASK, GDK_KEY_bracketleft,  NULL, sc_toggle_index,   INDEX, 0,                  NULL);
   girara_shortcut_add(gsession, GDK_CONTROL_MASK, GDK_KEY_c,            NULL, sc_toggle_index,   INDEX, 0,                  NULL);
@@ -846,8 +850,8 @@ void config_load_default(zathura_t* zathura) {
   girara_inputbar_command_add(gsession, "version",    NULL,   cmd_version,             NULL,          _("Show version information"));
   girara_inputbar_command_add(gsession, "source",     NULL,   cmd_source,              NULL,          _("Source config file"));
 
-  girara_special_command_add(gsession, '/', cmd_search, INCREMENTAL_SEARCH, FORWARD,  NULL);
-  girara_special_command_add(gsession, '?', cmd_search, INCREMENTAL_SEARCH, BACKWARD, NULL);
+  girara_special_command_add(gsession, '/', cmd_search_dispatch, INCREMENTAL_SEARCH, FORWARD,  NULL);
+  girara_special_command_add(gsession, '?', cmd_search_dispatch, INCREMENTAL_SEARCH, BACKWARD, NULL);
 
   /* add shortcut mappings */
   girara_shortcut_mapping_add(gsession, "feedkeys",                 girara_sc_feedkeys);
