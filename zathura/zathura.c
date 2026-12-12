@@ -1672,8 +1672,9 @@ bool document_close(zathura_t* zathura, bool keep_monitor) {
     /* remove monitor */
     g_clear_object(&zathura->file_monitor.monitor);
     g_clear_pointer(&zathura->file_monitor.password, g_free);
-    // also free old search string in this case
+    // also free old search strings in this case
     g_clear_pointer(&zathura->global.search_string, g_free);
+    g_clear_pointer(&zathura->global.index_search_string, g_free);
     zathura->global.are_search_results_highlighted = false;
   }
   /* remove marks */
