@@ -329,8 +329,7 @@ static void link_goto_dest(zathura_t* zathura, const zathura_link_t* link) {
   }
   const double pos_y = (origin_y + center_y) / doc_height;
 
-  zathura_document_widget_set_current_page_number(zathura->ui.document_widget, link->target.page_number);
-  position_set(zathura, pos_x, pos_y);
+  page_set(zathura, link->target.page_number, pos_x, pos_y, false);
   zathura_jumplist_add(zathura);
 }
 
