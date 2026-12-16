@@ -1735,7 +1735,12 @@ bool page_set(zathura_t* zathura, unsigned int page_id, double position_x, doubl
     zathura_document_widget_page_position_to_document(widget, page_id, &position_x, &position_y);
   }
 
-  return position_set(zathura, position_x, position_y);
+  /* do not select the page at the view center as it can differ from the selected page */
+  const guint signal_id = g_signal_lookup("position-changed", ZATHURA_TYPE_DOCUMENT_WIDGET);
+  g_signal_handlers_block_matched(widget, G_SIGNAL_MATCH_ID | G_SIGNAL_MATCH_DATA, signal_id, 0, NULL, NULL, zathura);
+  const bool ret = position_set(zathura, position_x, position_y);
+  g_signal_handlers_unblock_matched(widget, G_SIGNAL_MATCH_ID | G_SIGNAL_MATCH_DATA, signal_id, 0, NULL, NULL, zathura);
+  return ret;
 }
 
 void statusbar_page_number_update(zathura_t* zathura) {
