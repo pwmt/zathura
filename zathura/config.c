@@ -16,6 +16,7 @@
 #include "commands.h"
 #include "completion.h"
 #include "document-widget.h"
+#include "highlights.h"
 #include "marks.h"
 #include "shortcuts.h"
 #include "utils.h"
@@ -97,6 +98,19 @@ static void cb_color_change(girara_session_t* session, const char* name, girara_
   // TODO: Switch to a helper that only redraws without recomputing the layout.
   if (zathura->ui.document_widget != NULL) {
     zathura_document_widget_render_all(zathura->ui.document_widget);
+  }
+}
+
+static void cb_highlight_palette_changed(girara_session_t* session, const char* UNUSED(name),
+                                         girara_setting_type_t UNUSED(type), const void* value, void* UNUSED(data)) {
+  g_return_if_fail(value != NULL);
+  g_return_if_fail(session != NULL);
+  g_return_if_fail(session->global.data != NULL);
+  zathura_t* zathura = session->global.data;
+
+  /* before the highlights are initialized, they read the setting on their own */
+  if (zathura->highlights.palette != NULL && zathura_highlights_set_palette(zathura, value) == false) {
+    girara_notify(session, GIRARA_ERROR, _("Invalid highlight palette: %s"), (const char*)value);
   }
 }
 
@@ -546,6 +560,7 @@ void config_load_default(zathura_t* zathura) {
   girara_setting_add(gsession, "highlight-fg",          NULL,         STRING, false, _("Foreground color for highlighting"),cb_color_change, NULL);
   girara_setting_add(gsession, "highlight-active-color",NULL,         STRING, false, _("Color for highlighting (active)"), cb_color_change, NULL);
   girara_setting_add(gsession, "visual-caret-color",    NULL,         STRING, false, _("Color of the caret in visual mode"), cb_color_change, NULL);
+  girara_setting_add(gsession, "highlight-palette",     ZATHURA_HIGHLIGHT_PALETTE_DEFAULT, STRING, false, _("Colon-separated list of colors for highlights"), cb_highlight_palette_changed, NULL);
   int_value = 150;
   girara_setting_add(gsession, "visual-flash-duration", &int_value,   INT,    false, _("Milliseconds to highlight text or an image copied in visual mode"), NULL, NULL);
   girara_setting_add(gsession, "render-loading-bg",     NULL,         STRING, false, _("'Loading ...' background color"), cb_color_change, NULL);

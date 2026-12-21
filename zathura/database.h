@@ -43,9 +43,7 @@ struct _ZathuraDatabaseInterface {
 
   bool (*load_bookmarks)(ZathuraDatabase* db, const char* file, girara_list_t* target_list);
 
-  bool (*add_highlight)(ZathuraDatabase* db, const char* file, zathura_highlight_t* highlight);
-
-  bool (*remove_highlight)(ZathuraDatabase* db, const char* file, const char* id);
+  bool (*save_highlights)(ZathuraDatabase* db, const char* file, girara_list_t* highlights);
 
   bool (*load_highlights)(ZathuraDatabase* db, const char* file, girara_list_t* target_list);
 
@@ -99,24 +97,14 @@ bool zathura_db_remove_bookmark(zathura_database_t* db, const char* file, const 
 bool zathura_db_load_bookmarks(zathura_database_t* db, const char* file, girara_list_t* target_list);
 
 /**
- * Add or update a highlight in the database.
+ * Save the highlights of a file in the database, replacing the ones stored before.
  *
  * @param db The database instance
- * @param file The file to which the highlight belongs.
- * @param highlight The highlight instance.
+ * @param file The file to which the highlights belong.
+ * @param highlights List of zathura_highlight_t*
  * @return true on success, false otherwise
  */
-bool zathura_db_add_highlight(zathura_database_t* db, const char* file, zathura_highlight_t* highlight);
-
-/**
- * Remove a highlight from the database.
- *
- * @param db The database instance
- * @param file The file to which the highlight belongs.
- * @param id The id of the highlight
- * @return true on success, false otherwise
- */
-bool zathura_db_remove_highlight(zathura_database_t* db, const char* file, const char* id);
+bool zathura_db_save_highlights(zathura_database_t* db, const char* file, girara_list_t* highlights);
 
 /**
  * Loads all highlights from the database belonging to a specific file.

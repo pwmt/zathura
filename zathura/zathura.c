@@ -1619,6 +1619,8 @@ static void save_fileinfo_to_db(zathura_t* zathura) {
   zathura_db_save_jumplist(zathura->database, path, zathura->jumplist.list);
   /* save quickmarks */
   zathura_db_save_quickmarks(zathura->database, path, zathura->global.marks);
+  /* save highlights */
+  zathura_db_save_highlights(zathura->database, path, zathura->highlights.highlights);
 
   g_free(file_info.first_page_column_list);
 }

@@ -205,9 +205,10 @@ struct zathura_s {
   } bookmarks;
 
   struct {
-    girara_list_t* highlights;   /**< persistent highlights */
-    GdkRGBA palette[4];          /**< 0-2: preset colors, 3: user-defined (alpha < 0 means unset) */
-    unsigned int palette_active; /**< index of the currently active palette color */
+    girara_list_t* highlights; /**< persistent highlights */
+    GArray* palette;           /**< GdkRGBA colors of the highlight-palette setting */
+    GdkRGBA custom;            /**< color last given to :highlight (alpha < 0 means unset) */
+    unsigned int active;       /**< index of the active color in palette, palette->len for custom */
   } highlights;
 
   zathura_jumplist_t jumplist;

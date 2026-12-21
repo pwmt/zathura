@@ -22,13 +22,8 @@ static bool load_bookmarks(zathura_database_t* GIRARA_UNUSED(db), const char* GI
   return true;
 }
 
-static bool add_highlight(zathura_database_t* GIRARA_UNUSED(db), const char* GIRARA_UNUSED(file),
-                          zathura_highlight_t* GIRARA_UNUSED(highlight)) {
-  return true;
-}
-
-static bool remove_highlight(zathura_database_t* GIRARA_UNUSED(db), const char* GIRARA_UNUSED(file),
-                             const char* GIRARA_UNUSED(id)) {
+static bool save_highlights(zathura_database_t* GIRARA_UNUSED(db), const char* GIRARA_UNUSED(file),
+                            girara_list_t* GIRARA_UNUSED(highlights)) {
   return true;
 }
 
@@ -76,8 +71,7 @@ static void db_interface_init(ZathuraDatabaseInterface* iface) {
   iface->add_bookmark          = add_bookmark;
   iface->remove_bookmark       = remove_bookmark;
   iface->load_bookmarks        = load_bookmarks;
-  iface->add_highlight         = add_highlight;
-  iface->remove_highlight      = remove_highlight;
+  iface->save_highlights       = save_highlights;
   iface->load_highlights       = load_highlights;
   iface->load_jumplist         = load_list;
   iface->save_jumplist         = save_list;

@@ -275,8 +275,9 @@ bool cmd_highlight_list(girara_session_t* session, girara_list_t* argument_list)
     }
     ++shown;
 
-    g_autofree gchar* escaped_text = highlight->text != NULL ? g_markup_escape_text(highlight->text, -1) : g_strdup("");
-    g_string_append_printf(string, "<b>%.8s</b> (page %u): %s\n", highlight->id, highlight->page + 1, escaped_text);
+    g_autofree gchar* line = g_markup_printf_escaped("<b>%.8s</b> (page %u): %s\n", highlight->id, highlight->page + 1,
+                                                     highlight->text != NULL ? highlight->text : "");
+    g_string_append(string, line);
   }
 
   if (total > shown) {

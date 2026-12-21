@@ -121,7 +121,11 @@ bool sc_highlight_cycle_color(girara_session_t* session, girara_argument_t* UNUS
   zathura_t* zathura = session->global.data;
 
   zathura_highlight_cycle_color(zathura);
-  girara_notify(session, GIRARA_INFO, _("Highlight color: %s"), zathura_highlight_get_active_color_name(zathura));
+  const GdkRGBA color  = zathura_highlight_get_active_color(zathura);
+  g_autofree char* hex = g_strdup_printf("#%02x%02x%02x", (int)(color.red * 255 + 0.5), (int)(color.green * 255 + 0.5),
+                                         (int)(color.blue * 255 + 0.5));
+  g_autofree char* swatch = g_strdup_printf("<span background=\"%s\">    </span> %s", hex, hex);
+  girara_notify(session, GIRARA_INFO, _("Highlight color: %s"), swatch);
 
   return false;
 }

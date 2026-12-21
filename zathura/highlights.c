@@ -3,15 +3,37 @@
 #include "highlights.h"
 
 #include <girara-gtk/session.h>
+#include <girara-gtk/settings.h>
 #include <girara/datastructures.h>
 #include <girara/log.h>
 #include <girara/utils.h>
 #include <string.h>
 
 #include "database.h"
-#include "document.h"
+#include "utils.h"
 
-static void zathura_highlight_free(void* data) {
+zathura_highlight_t* zathura_highlight_new(const gchar* id, unsigned int page, girara_list_t* rectangles, GdkRGBA color,
+                                           gchar* text) {
+  g_return_val_if_fail(rectangles != NULL, NULL);
+
+  zathura_highlight_t* highlight = g_try_malloc0(sizeof(zathura_highlight_t));
+  if (highlight == NULL) {
+    girara_list_free(rectangles);
+    g_free(text);
+    return NULL;
+  }
+
+  highlight->id         = id != NULL ? g_strdup(id) : g_uuid_string_random();
+  highlight->page       = page;
+  highlight->rectangles = rectangles;
+  highlight->color      = color;
+  highlight->text       = text;
+  highlight->created    = g_get_real_time();
+
+  return highlight;
+}
+
+void zathura_highlight_free(void* data) {
   if (data != NULL) {
     zathura_highlight_t* highlight = data;
     g_free(highlight->id);
@@ -21,33 +43,12 @@ static void zathura_highlight_free(void* data) {
   }
 }
 
-zathura_highlight_t* zathura_highlight_add(zathura_t* zathura, unsigned int page, girara_list_t* rectangles,
-                                           GdkRGBA color, const gchar* text) {
-  g_return_val_if_fail(zathura_has_document(zathura) == true && zathura->highlights.highlights, NULL);
-  g_return_val_if_fail(rectangles != NULL && girara_list_size(rectangles) != 0, NULL);
-
-  zathura_highlight_t* highlight = g_try_malloc0(sizeof(zathura_highlight_t));
-  if (highlight == NULL) {
-    return NULL;
-  }
-
-  g_autofree gchar* uuid = g_uuid_string_random();
-  highlight->id          = g_strdup(uuid);
-  highlight->page        = page;
-  highlight->rectangles  = rectangles;
-  highlight->color       = color;
-  highlight->text        = g_strdup(text);
-  highlight->created     = g_get_real_time();
+bool zathura_highlight_add(zathura_t* zathura, zathura_highlight_t* highlight) {
+  g_return_val_if_fail(zathura != NULL && zathura->highlights.highlights != NULL, false);
+  g_return_val_if_fail(highlight != NULL && girara_list_size(highlight->rectangles) != 0, false);
 
   girara_list_append(zathura->highlights.highlights, highlight);
-
-  zathura_document_t* document = zathura_get_document(zathura);
-  const char* path             = zathura_document_get_path(document);
-  if (zathura_db_add_highlight(zathura->database, path, highlight) == false) {
-    girara_warning("Failed to add highlight to database.");
-  }
-
-  return highlight;
+  return true;
 }
 
 bool zathura_highlight_remove(zathura_t* zathura, const gchar* id, unsigned int* page) {
@@ -76,12 +77,6 @@ bool zathura_highlight_remove(zathura_t* zathura, const gchar* id, unsigned int*
     *page = highlight->page;
   }
 
-  zathura_document_t* document = zathura_get_document(zathura);
-  const char* path             = zathura_document_get_path(document);
-  if (zathura_db_remove_highlight(zathura->database, path, highlight->id) == false) {
-    girara_warning("Failed to remove highlight from database.");
-  }
-
   girara_list_remove(zathura->highlights.highlights, highlight);
 
   return true;
@@ -105,53 +100,80 @@ girara_list_t* zathura_highlight_get_for_page(zathura_t* zathura, unsigned int p
   return list;
 }
 
-#define HIGHLIGHT_PALETTE_PRESETS 3
-
 bool zathura_highlights_init(zathura_t* zathura) {
   if (!zathura) {
     return false;
   }
 
-  zathura->highlights.highlights = girara_list_new_with_free(zathura_highlight_free);
+  zathura->highlights.highlights   = girara_list_new_with_free(zathura_highlight_free);
+  zathura->highlights.palette      = g_array_new(FALSE, FALSE, sizeof(GdkRGBA));
+  zathura->highlights.custom.alpha = -1.0;
+  zathura->highlights.active       = 0;
 
-  // preset palette
-  zathura->highlights.palette[0] =
-      (GdkRGBA){.red = 251 / 255.0, .green = 247 / 255.0, .blue = 25 / 255.0, .alpha = 1.0}; /* yellow */
-  zathura->highlights.palette[1] =
-      (GdkRGBA){.red = 93 / 255.0, .green = 226 / 255.0, .blue = 60 / 255.0, .alpha = 1.0}; /* green */
-  zathura->highlights.palette[2] =
-      (GdkRGBA){.red = 247 / 255.0, .green = 47 / 255.0, .blue = 53 / 255.0, .alpha = 1.0}; /* red */
-  zathura->highlights.palette[3]     = (GdkRGBA){.alpha = -1.0};                            /* unset */
-  zathura->highlights.palette_active = 0;
+  g_autofree char* palette = NULL;
+  girara_setting_get(zathura->ui.session, "highlight-palette", &palette);
+  if (zathura_highlights_set_palette(zathura, palette) == false) {
+    girara_warning("Invalid highlight-palette, using the default palette.");
+    zathura_highlights_set_palette(zathura, ZATHURA_HIGHLIGHT_PALETTE_DEFAULT);
+  }
 
   return zathura->highlights.highlights != NULL;
 }
 
+bool zathura_highlights_set_palette(zathura_t* zathura, const char* palette) {
+  g_return_val_if_fail(zathura != NULL && zathura->highlights.palette != NULL, false);
+  if (palette == NULL) {
+    return false;
+  }
+
+  g_autoptr(GArray) colors = g_array_new(FALSE, FALSE, sizeof(GdkRGBA));
+  g_auto(GStrv) tokens     = g_strsplit(palette, ":", -1);
+  for (GStrv token = tokens; *token != NULL; ++token) {
+    g_strstrip(*token);
+    GdkRGBA color;
+    if (**token == '\0') {
+      continue;
+    }
+    if (parse_color(&color, *token) == false) {
+      girara_warning("Invalid color in highlight-palette: %s", *token);
+      continue;
+    }
+    g_array_append_val(colors, color);
+  }
+
+  if (colors->len == 0) {
+    return false;
+  }
+
+  g_array_unref(zathura->highlights.palette);
+  zathura->highlights.palette = g_steal_pointer(&colors);
+  zathura->highlights.active  = 0;
+
+  return true;
+}
+
 GdkRGBA zathura_highlight_get_active_color(zathura_t* zathura) {
-  g_return_val_if_fail(zathura, ((GdkRGBA){0}));
-  return zathura->highlights.palette[zathura->highlights.palette_active];
+  g_return_val_if_fail(zathura != NULL && zathura->highlights.palette != NULL, ((GdkRGBA){0}));
+
+  if (zathura->highlights.active < zathura->highlights.palette->len) {
+    return g_array_index(zathura->highlights.palette, GdkRGBA, zathura->highlights.active);
+  }
+  return zathura->highlights.custom;
 }
 
 void zathura_highlight_cycle_color(zathura_t* zathura) {
-  g_return_if_fail(zathura);
+  g_return_if_fail(zathura != NULL && zathura->highlights.palette != NULL);
 
-  const bool has_custom              = zathura->highlights.palette[3].alpha >= 0.0;
-  const unsigned int slots           = has_custom ? 4 : HIGHLIGHT_PALETTE_PRESETS;
-  zathura->highlights.palette_active = (zathura->highlights.palette_active + 1) % slots;
+  const bool has_custom      = zathura->highlights.custom.alpha >= 0.0;
+  const unsigned int slots   = zathura->highlights.palette->len + (has_custom ? 1 : 0);
+  zathura->highlights.active = (zathura->highlights.active + 1) % slots;
 }
 
 void zathura_highlight_set_custom_color(zathura_t* zathura, GdkRGBA color) {
-  g_return_if_fail(zathura);
+  g_return_if_fail(zathura != NULL && zathura->highlights.palette != NULL);
 
-  zathura->highlights.palette[3]     = color;
-  zathura->highlights.palette_active = 3;
-}
-
-const char* zathura_highlight_get_active_color_name(zathura_t* zathura) {
-  g_return_val_if_fail(zathura, "");
-
-  static const char* names[4] = {"yellow", "green", "red", "custom"};
-  return names[zathura->highlights.palette_active];
+  zathura->highlights.custom = color;
+  zathura->highlights.active = zathura->highlights.palette->len;
 }
 
 bool zathura_highlights_load(zathura_t* zathura, const gchar* file) {
@@ -165,5 +187,10 @@ bool zathura_highlights_load(zathura_t* zathura, const gchar* file) {
 void zathura_highlights_free(zathura_t* zathura) {
   if (zathura) {
     girara_list_free(zathura->highlights.highlights);
+    zathura->highlights.highlights = NULL;
+    if (zathura->highlights.palette != NULL) {
+      g_array_unref(zathura->highlights.palette);
+      zathura->highlights.palette = NULL;
+    }
   }
 }

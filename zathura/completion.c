@@ -245,13 +245,13 @@ girara_completion_t* cc_bookmarks(girara_session_t* session, const char* input) 
 }
 
 girara_completion_t* cc_highlights(girara_session_t* session, const char* input) {
-  if (input == NULL) {
-    return NULL;
-  }
-
   g_return_val_if_fail(session != NULL, NULL);
   g_return_val_if_fail(session->global.data != NULL, NULL);
   zathura_t* zathura = session->global.data;
+
+  if (input == NULL || zathura_has_document(zathura) == false) {
+    return NULL;
+  }
 
   g_autoptr(girara_completion_t) completion  = girara_completion_init();
   g_autoptr(girara_completion_group_t) group = girara_completion_group_create(_("Highlights"));
@@ -261,16 +261,12 @@ girara_completion_t* cc_highlights(girara_session_t* session, const char* input)
   }
 
   const unsigned int current_page = zathura_document_widget_get_current_page_number(zathura->ui.document_widget);
-
-  const size_t input_length = strlen(input);
   for (size_t idx = 0; idx != girara_list_size(zathura->highlights.highlights); ++idx) {
     zathura_highlight_t* highlight = girara_list_nth(zathura->highlights.highlights, idx);
-    if (highlight->page != current_page)
-      continue;
-    if (input_length <= strlen(highlight->id) && !strncmp(input, highlight->id, input_length)) {
-      g_autofree gchar* id = g_strdup_printf(_("%.8s"), highlight->id);
-      g_autofree gchar* escaped_text = (highlight->text != NULL ? g_markup_escape_text(highlight->text, -1) : g_strdup(""));
-      girara_completion_group_add_element(group, id, escaped_text);
+    if (highlight->page == current_page && g_str_has_prefix(highlight->id, input) == TRUE) {
+      /* the description is escaped by girara */
+      g_autofree gchar* id = g_strndup(highlight->id, 8);
+      girara_completion_group_add_element(group, id, highlight->text);
     }
   }
 

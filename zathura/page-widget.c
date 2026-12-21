@@ -1298,11 +1298,14 @@ bool zathura_page_widget_commit_highlight(ZathuraPageWidget* widget, GdkRGBA col
       g_string_append(text_builder, row_text);
     }
   }
-  g_autofree char* text         = g_string_free(text_builder, FALSE);
-  const unsigned int page_index = zathura_page_get_index(priv->page);
+  zathura_highlight_t* highlight =
+      zathura_highlight_new(NULL, zathura_page_get_index(priv->page), rows, color, g_string_free(text_builder, FALSE));
+  if (highlight == NULL) {
+    return false;
+  }
 
-  if (zathura_highlight_add(priv->zathura, page_index, rows, color, text) == NULL) {
-    girara_list_free(rows);
+  if (zathura_highlight_add(priv->zathura, highlight) == false) {
+    zathura_highlight_free(highlight);
     return false;
   }
 
