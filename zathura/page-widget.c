@@ -12,6 +12,8 @@
 #include <math.h>
 
 #include "links-internal.h"
+#include "database.h"
+#include "document.h"
 #include "highlights.h"
 #include "page.h"
 #include "adjustment.h"
@@ -254,6 +256,7 @@ static void zathura_page_widget_init(ZathuraPageWidget* widget) {
   priv->visual.draw_caret = false;
   priv->visual.labels     = NULL;
   priv->visual.flash      = NULL;
+
   priv->highlights.list      = NULL;
   priv->highlights.retrieved = false;
 
@@ -1307,6 +1310,11 @@ bool zathura_page_widget_commit_highlight(ZathuraPageWidget* widget, GdkRGBA col
   if (zathura_highlight_add(priv->zathura, highlight) == false) {
     zathura_highlight_free(highlight);
     return false;
+  }
+
+  const char* path = zathura_document_get_path(zathura_get_document(priv->zathura));
+  if (zathura_db_add_highlight(priv->zathura->database, path, highlight) == false) {
+    girara_warning("Failed to add highlight to database.");
   }
 
   zathura_page_widget_clear_selection(widget);

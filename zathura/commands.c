@@ -212,12 +212,19 @@ bool cmd_highlight_delete(girara_session_t* session, girara_list_t* argument_lis
     return false;
   }
 
-  const char* id    = girara_list_nth(argument_list, 0);
-  unsigned int page = 0;
-  if (zathura_highlight_remove(zathura, id, &page) == false) {
+  const char* id                 = girara_list_nth(argument_list, 0);
+  zathura_highlight_t* highlight = zathura_highlight_get(zathura, id);
+  if (highlight == NULL) {
     girara_notify(session, GIRARA_ERROR, _("No such highlight: %s"), id);
     return false;
   }
+
+  const unsigned int page = highlight->page;
+  const char* path        = zathura_document_get_path(zathura_get_document(zathura));
+  if (zathura_db_remove_highlight(zathura->database, path, highlight->id) == false) {
+    girara_warning("Failed to remove highlight from database.");
+  }
+  zathura_highlight_remove(zathura, highlight);
 
   ZathuraPageWidget* page_widget = zathura_document_widget_get_page(zathura->ui.document_widget, page);
   if (page_widget != NULL) {

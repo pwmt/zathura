@@ -52,13 +52,20 @@ void zathura_highlight_free(void* highlight);
 bool zathura_highlight_add(zathura_t* zathura, zathura_highlight_t* highlight);
 
 /**
- * Remove a highlight from the list of highlights.
+ * Find a highlight by its id.
  * @param zathura The zathura instance.
  * @param id The highlight's id (or an unambiguous prefix of it).
- * @param page Optional, set to the page the removed highlight belonged to.
+ * @return The highlight, or NULL if no highlight or more than one matches.
+ */
+zathura_highlight_t* zathura_highlight_get(zathura_t* zathura, const gchar* id);
+
+/**
+ * Remove a highlight from the list of highlights and free it.
+ * @param zathura The zathura instance.
+ * @param highlight The highlight.
  * @return true on success, false otherwise
  */
-bool zathura_highlight_remove(zathura_t* zathura, const gchar* id, unsigned int* page);
+bool zathura_highlight_remove(zathura_t* zathura, zathura_highlight_t* highlight);
 
 /**
  * Get the list of highlights that belong to the given page.

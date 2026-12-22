@@ -51,9 +51,9 @@ bool zathura_highlight_add(zathura_t* zathura, zathura_highlight_t* highlight) {
   return true;
 }
 
-bool zathura_highlight_remove(zathura_t* zathura, const gchar* id, unsigned int* page) {
-  g_return_val_if_fail(zathura && zathura->highlights.highlights, false);
-  g_return_val_if_fail(id != NULL && *id != '\0', false);
+zathura_highlight_t* zathura_highlight_get(zathura_t* zathura, const gchar* id) {
+  g_return_val_if_fail(zathura && zathura->highlights.highlights, NULL);
+  g_return_val_if_fail(id != NULL && *id != '\0', NULL);
 
   zathura_highlight_t* highlight = NULL;
   for (size_t idx = 0; idx != girara_list_size(zathura->highlights.highlights); ++idx) {
@@ -63,22 +63,24 @@ bool zathura_highlight_remove(zathura_t* zathura, const gchar* id, unsigned int*
         /* more than one highlight matches this prefix; refuse instead of
          * guessing which one the caller meant */
         girara_warning("Ambiguous highlight id prefix: %s", id);
-        return false;
+        return NULL;
       }
       highlight = it;
     }
   }
 
-  if (highlight == NULL) {
+  return highlight;
+}
+
+bool zathura_highlight_remove(zathura_t* zathura, zathura_highlight_t* highlight) {
+  g_return_val_if_fail(zathura && zathura->highlights.highlights, false);
+  g_return_val_if_fail(highlight != NULL, false);
+
+  if (girara_list_position(zathura->highlights.highlights, highlight) == -1) {
     return false;
   }
 
-  if (page != NULL) {
-    *page = highlight->page;
-  }
-
   girara_list_remove(zathura->highlights.highlights, highlight);
-
   return true;
 }
 

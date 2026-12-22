@@ -40,9 +40,10 @@ static void test_database_roundtrip(void) {
   girara_list_append(highlights, first);
   girara_list_append(highlights, second);
 
-  g_assert_true(zathura_db_save_highlights(db, "/file.pdf", highlights));
-  /* saving again replaces the stored highlights instead of duplicating them */
-  g_assert_true(zathura_db_save_highlights(db, "/file.pdf", highlights));
+  g_assert_true(zathura_db_add_highlight(db, "/file.pdf", first));
+  g_assert_true(zathura_db_add_highlight(db, "/file.pdf", second));
+  /* adding again replaces the stored highlight instead of duplicating it */
+  g_assert_true(zathura_db_add_highlight(db, "/file.pdf", first));
 
   g_autoptr(girara_list_t) loaded = girara_list_new_with_free(zathura_highlight_free);
   g_assert_true(zathura_db_load_highlights(db, "/file.pdf", loaded));
@@ -72,12 +73,29 @@ static void test_database_roundtrip(void) {
   g_assert_true(zathura_db_load_highlights(db, "/other.pdf", other));
   g_assert_cmpuint(girara_list_size(other), ==, 0);
 
-  /* saving an empty list removes all highlights of the file */
-  girara_list_clear(highlights);
-  g_assert_true(zathura_db_save_highlights(db, "/file.pdf", highlights));
+  /* removing deletes the highlight and its rectangles, and leaves the others alone */
+  g_assert_true(zathura_db_remove_highlight(db, "/file.pdf", first->id));
   girara_list_clear(loaded);
   g_assert_true(zathura_db_load_highlights(db, "/file.pdf", loaded));
-  g_assert_cmpuint(girara_list_size(loaded), ==, 0);
+  g_assert_cmpuint(girara_list_size(loaded), ==, 1);
+  const zathura_highlight_t* remaining = girara_list_nth(loaded, 0);
+  g_assert_cmpstr(remaining->id, ==, second->id);
+  g_assert_cmpuint(girara_list_size(remaining->rectangles), ==, 1);
+
+  /* a highlight added from another window (another connection) is kept when
+   * this window adds its own */
+  zathura_database_t* other_db = zathura_sqldatabase_new(path);
+  g_assert_nonnull(other_db);
+  zathura_highlight_t* third = zathura_highlight_new(NULL, 1, make_rectangles(2, 7.0), yellow, g_strdup("c"));
+  g_assert_nonnull(third);
+  third->created = second->created + 1;
+  g_assert_true(zathura_db_add_highlight(other_db, "/file.pdf", third));
+  g_assert_true(zathura_db_add_highlight(db, "/file.pdf", first));
+  girara_list_clear(loaded);
+  g_assert_true(zathura_db_load_highlights(db, "/file.pdf", loaded));
+  g_assert_cmpuint(girara_list_size(loaded), ==, 3);
+  zathura_highlight_free(third);
+  g_object_unref(other_db);
 
   girara_list_free(highlights);
   g_object_unref(db);
