@@ -226,6 +226,8 @@ struct zathura_plugin_functions_s {
    * Get the text layout of a page
    */
   zathura_plugin_page_get_text_layout_t page_get_text_layout;
+
+  void* reserved[8];
 };
 
 typedef struct zathura_plugin_definition_s {
