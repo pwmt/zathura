@@ -23,6 +23,7 @@
 #endif
 
 #include "bookmarks.h"
+#include "highlights.h"
 #include "callbacks.h"
 #include "config.h"
 #include "commands.h"
@@ -120,6 +121,7 @@ zathura_t* zathura_create(void) {
   zathura->global.synctex_edit_modmask           = GDK_CONTROL_MASK;
   zathura->global.highlighter_modmask            = GDK_SHIFT_MASK;
   zathura->global.double_click_follow            = true;
+  zathura->global.highlight_mode                 = false;
 
   /* initialize with default paths */
   {
@@ -466,6 +468,9 @@ bool zathura_init(zathura_t* zathura) {
   /* bookmarks */
   zathura_bookmarks_init(zathura);
 
+  /* highlights */
+  zathura_highlights_init(zathura);
+
   /* jumplist */
   unsigned int jumplist_size = 20;
   girara_setting_get(zathura->ui.session, "jumplist-size", &jumplist_size);
@@ -542,6 +547,9 @@ void zathura_free(zathura_t* zathura) {
 
   /* bookmarks */
   zathura_bookmarks_free(zathura);
+
+  /* highlights */
+  zathura_highlights_free(zathura);
 
   /* database */
   g_clear_object(&zathura->database);
@@ -1442,6 +1450,11 @@ bool document_open(zathura_t* zathura, const char* path, const char* uri, const 
     // Bookmarks
     if (!zathura_bookmarks_load(zathura, file_path)) {
       girara_debug("Failed to load bookmarks.");
+    }
+
+    // Highlights
+    if (!zathura_highlights_load(zathura, file_path)) {
+      girara_debug("Failed to load highlights.");
     }
 
     // Jumplist

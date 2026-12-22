@@ -161,6 +161,12 @@ General
     (may conflict with default action of X, e.g. 'O' or 'P')
   'X
     Goto quickmark saved at letter or number X
+  ^h
+    Turn the selected text into a highlight
+  ^H
+    Cycle through the colors of highlight-palette
+  <C-A-h>
+    Toggle highlight mode, in which selecting text with the mouse highlights it
   q
     Quit
   w
@@ -334,6 +340,18 @@ blist
 
 bjump
   Jump to given bookmark.
+
+highlight
+  Turn the selected text into a highlight. Optional argument specifies the
+  color of the highlight, which is used for the following highlights as well.
+
+hldelete
+  Delete the highlight with the given id. A unique prefix of the id is
+  sufficient.
+
+hllist
+  List the highlights on the current page. With the argument ``all``, list the
+  highlights of all pages.
 
 jumplist
   Show recent jumps in jumplist (by default last 5). Optional argument

@@ -17,6 +17,8 @@
 
 #include "bookmarks.h"
 #include "document.h"
+#include "document-widget.h"
+#include "highlights.h"
 #include "utils.h"
 #include "page.h"
 #include "database.h"
@@ -235,6 +237,36 @@ girara_completion_t* cc_bookmarks(girara_session_t* session, const char* input) 
     if (input_length <= strlen(bookmark->id) && !strncmp(input, bookmark->id, input_length)) {
       g_autofree gchar* paged = g_strdup_printf(_("Page %u"), bookmark->page);
       girara_completion_group_add_element(group, bookmark->id, paged);
+    }
+  }
+
+  girara_completion_add_group(completion, g_steal_pointer(&group));
+  return g_steal_pointer(&completion);
+}
+
+girara_completion_t* cc_highlights(girara_session_t* session, const char* input) {
+  g_return_val_if_fail(session != NULL, NULL);
+  g_return_val_if_fail(session->global.data != NULL, NULL);
+  zathura_t* zathura = session->global.data;
+
+  if (input == NULL || zathura_has_document(zathura) == false) {
+    return NULL;
+  }
+
+  g_autoptr(girara_completion_t) completion  = girara_completion_init();
+  g_autoptr(girara_completion_group_t) group = girara_completion_group_create(_("Highlights"));
+
+  if (completion == NULL || group == NULL) {
+    return NULL;
+  }
+
+  const unsigned int current_page = zathura_document_widget_get_current_page_number(zathura->ui.document_widget);
+  for (size_t idx = 0; idx != girara_list_size(zathura->highlights.highlights); ++idx) {
+    zathura_highlight_t* highlight = girara_list_nth(zathura->highlights.highlights, idx);
+    if (highlight->page == current_page && g_str_has_prefix(highlight->id, input) == TRUE) {
+      /* the description is escaped by girara */
+      g_autofree gchar* id = g_strndup(highlight->id, 8);
+      girara_completion_group_add_element(group, id, highlight->text);
     }
   }
 

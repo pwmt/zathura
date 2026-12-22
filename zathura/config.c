@@ -16,6 +16,7 @@
 #include "commands.h"
 #include "completion.h"
 #include "document-widget.h"
+#include "highlights.h"
 #include "marks.h"
 #include "shortcuts.h"
 #include "utils.h"
@@ -97,6 +98,19 @@ static void cb_color_change(girara_session_t* session, const char* name, girara_
   // TODO: Switch to a helper that only redraws without recomputing the layout.
   if (zathura->ui.document_widget != NULL) {
     zathura_document_widget_render_all(zathura->ui.document_widget);
+  }
+}
+
+static void cb_highlight_palette_changed(girara_session_t* session, const char* UNUSED(name),
+                                         girara_setting_type_t UNUSED(type), const void* value, void* UNUSED(data)) {
+  g_return_if_fail(value != NULL);
+  g_return_if_fail(session != NULL);
+  g_return_if_fail(session->global.data != NULL);
+  zathura_t* zathura = session->global.data;
+
+  /* before the highlights are initialized, they read the setting on their own */
+  if (zathura->highlights.palette != NULL && zathura_highlights_set_palette(zathura, value) == false) {
+    girara_notify(session, GIRARA_ERROR, _("Invalid highlight palette: %s"), (const char*)value);
   }
 }
 
@@ -317,6 +331,11 @@ static void add_default_shortcuts(girara_session_t* gsession, girara_mode_t mode
 
   girara_shortcut_add(gsession, 0, GDK_KEY_m, NULL, sc_mark_add, mode, 0, NULL);
   girara_shortcut_add(gsession, 0, GDK_KEY_apostrophe, NULL, sc_mark_evaluate, mode, 0, NULL);
+
+  girara_shortcut_add(gsession, GDK_CONTROL_MASK, GDK_KEY_h, NULL, sc_highlight_add, mode, 0, NULL);
+  girara_shortcut_add(gsession, GDK_CONTROL_MASK, GDK_KEY_H, NULL, sc_highlight_cycle_color, mode, 0, NULL);
+  girara_shortcut_add(gsession, GDK_CONTROL_MASK | GDK_ALT_MASK, GDK_KEY_h, NULL, sc_toggle_highlight_mode, mode, 0,
+                      NULL);
 
   girara_shortcut_add(gsession, 0, GDK_KEY_J, NULL, sc_navigate, mode, NEXT, NULL);
   girara_shortcut_add(gsession, 0, GDK_KEY_K, NULL, sc_navigate, mode, PREVIOUS, NULL);
@@ -541,6 +560,7 @@ void config_load_default(zathura_t* zathura) {
   girara_setting_add(gsession, "highlight-fg",          NULL,         STRING, false, _("Foreground color for highlighting"),cb_color_change, NULL);
   girara_setting_add(gsession, "highlight-active-color",NULL,         STRING, false, _("Color for highlighting (active)"), cb_color_change, NULL);
   girara_setting_add(gsession, "visual-caret-color",    NULL,         STRING, false, _("Color of the caret in visual mode"), cb_color_change, NULL);
+  girara_setting_add(gsession, "highlight-palette",     ZATHURA_HIGHLIGHT_PALETTE_DEFAULT, STRING, false, _("Colon-separated list of colors for highlights"), cb_highlight_palette_changed, NULL);
   int_value = 150;
   girara_setting_add(gsession, "visual-flash-duration", &int_value,   INT,    false, _("Milliseconds to highlight text or an image copied in visual mode"), NULL, NULL);
   girara_setting_add(gsession, "render-loading-bg",     NULL,         STRING, false, _("'Loading ...' background color"), cb_color_change, NULL);
@@ -826,6 +846,9 @@ void config_load_default(zathura_t* zathura) {
   girara_inputbar_command_add(gsession, "bdelete",    NULL,   cmd_bookmark_delete,     cc_bookmarks,  _("Delete a bookmark"));
   girara_inputbar_command_add(gsession, "blist",      NULL,   cmd_bookmark_list,       NULL,          _("List all bookmarks"));
   girara_inputbar_command_add(gsession, "bjump",      NULL,   cmd_bookmark_open,       cc_bookmarks,  _("Jump to bookmark"));
+  girara_inputbar_command_add(gsession, "highlight",  NULL,   cmd_highlight_create,    NULL,          _("Turn the current selection into a highlight"));
+  girara_inputbar_command_add(gsession, "hldelete",   NULL,   cmd_highlight_delete,    cc_highlights, _("Delete a highlight"));
+  girara_inputbar_command_add(gsession, "hllist",     NULL,   cmd_highlight_list,      NULL,          _("List highlights on the current page (or 'all')"));
   girara_inputbar_command_add(gsession, "jumplist",   NULL,   cmd_jumplist_list,       NULL,          _("Show recent jumps in jumplist"));
   girara_inputbar_command_add(gsession, "close",      NULL,   cmd_close,               NULL,          _("Close current file"));
   girara_inputbar_command_add(gsession, "info",       NULL,   cmd_info,                NULL,          _("Show file information"));
@@ -874,6 +897,9 @@ void config_load_default(zathura_t* zathura) {
   girara_shortcut_mapping_add(gsession, "jumplist",                 sc_jumplist);
   girara_shortcut_mapping_add(gsession, "mark_add",                 sc_mark_add);
   girara_shortcut_mapping_add(gsession, "mark_evaluate",            sc_mark_evaluate);
+  girara_shortcut_mapping_add(gsession, "highlight_add",            sc_highlight_add);
+  girara_shortcut_mapping_add(gsession, "highlight_cycle_color",    sc_highlight_cycle_color);
+  girara_shortcut_mapping_add(gsession, "highlight_mode_toggle",    sc_toggle_highlight_mode);
   girara_shortcut_mapping_add(gsession, "navigate",                 sc_navigate);
   girara_shortcut_mapping_add(gsession, "navigate_index",           sc_navigate_index);
   girara_shortcut_mapping_add(gsession, "nohlsearch",               sc_nohlsearch);

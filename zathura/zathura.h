@@ -180,6 +180,7 @@ struct zathura_s {
     GdkModifierType synctex_edit_modmask; /**< Modifier to trigger synctex edit */
     GdkModifierType highlighter_modmask;  /**< Modifier to draw with a highlighter */
     bool double_click_follow;             /**< Double/Single click to follow link */
+    bool highlight_mode;                  /**< Auto-highlight text selections on release */
     guint current_index_position;         /**< current row in index */
     int current_search_result;
     int total_search_results;
@@ -209,6 +210,13 @@ struct zathura_s {
   struct {
     girara_list_t* bookmarks; /**< bookmarks */
   } bookmarks;
+
+  struct {
+    girara_list_t* highlights; /**< persistent highlights */
+    GArray* palette;           /**< GdkRGBA colors of the highlight-palette setting */
+    GdkRGBA custom;            /**< color last given to :highlight (alpha < 0 means unset) */
+    unsigned int active;       /**< index of the active color in palette, palette->len for custom */
+  } highlights;
 
   zathura_jumplist_t jumplist;
 

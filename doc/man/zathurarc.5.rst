@@ -450,6 +450,18 @@ They can also be combined with modifiers:
 
     Go to a quickmark.
 
+  * ``highlight_add``
+
+    Turn the selected text into a highlight.
+
+  * ``highlight_cycle_color``
+
+    Cycle through the colors of the highlight palette.
+
+  * ``highlight_mode_toggle``
+
+    Toggle highlight mode, in which selecting text with the mouse highlights it.
+
   * ``feedkeys``
 
     Simulate key presses. Note that all keys will be interpreted as if pressing a
@@ -815,6 +827,13 @@ The settings described here can be changed with ``set``.
 
   * Value type: String
   * Default value: rgba(0,0,0,0.5)
+
+*highlight-palette*
+  Defines the colors of highlights as a colon-separated list. New highlights
+  use the first color, the others can be selected with ``highlight_cycle_color``.
+
+  * Value type: String
+  * Default value: #fbf719:#5de23c:#f72f35
 
 *visual-caret-color*
   Defines the color of the caret in visual mode.

@@ -14,7 +14,7 @@
 G_DEFINE_AUTOPTR_CLEANUP_FUNC(sqlite3_stmt, sqlite3_finalize)
 
 /* version of the database layout */
-#define DATABASE_VERSION 4
+#define DATABASE_VERSION 5
 
 static char* sqlite3_column_text_dup(sqlite3_stmt* stmt, int col) {
   return g_strdup((const char*)sqlite3_column_text(stmt, col));
@@ -219,8 +219,29 @@ static void sqlite_db_check_layout(sqlite3* session, const int database_version,
   static const char QUICKMARKS_INIT[] = "CREATE TABLE IF NOT EXISTS quickmarks (file TEXT, key INTEGER, x FLOAT, y "
                                         "FLOAT, page INTEGER, zoom FLOAT, PRIMARY KEY(file, key));";
 
-  static const char* ALL_INIT[] = {SQL_BOOKMARK_INIT, SQL_JUMPLIST_INIT, SQL_FILEINFO_INIT, SQL_HISTORY_INIT,
-                                   QUICKMARKS_INIT};
+  /* create highlights table */
+  static const char SQL_HIGHLIGHT_INIT[] = "CREATE TABLE IF NOT EXISTS highlights ("
+                                           "file TEXT,"
+                                           "id TEXT,"
+                                           "page INTEGER,"
+                                           "color TEXT,"
+                                           "text TEXT,"
+                                           "created INTEGER,"
+                                           "PRIMARY KEY(file, id));";
+
+  /* create highlight_rects table, idx is the position of the rectangle in its highlight */
+  static const char SQL_HIGHLIGHT_RECT_INIT[] = "CREATE TABLE IF NOT EXISTS highlight_rects ("
+                                                "file TEXT,"
+                                                "highlight_id TEXT,"
+                                                "idx INTEGER,"
+                                                "x1 FLOAT,"
+                                                "y1 FLOAT,"
+                                                "x2 FLOAT,"
+                                                "y2 FLOAT,"
+                                                "PRIMARY KEY(file, highlight_id, idx));";
+
+  static const char* ALL_INIT[] = {SQL_BOOKMARK_INIT, SQL_JUMPLIST_INIT,  SQL_FILEINFO_INIT,      SQL_HISTORY_INIT,
+                                   QUICKMARKS_INIT,   SQL_HIGHLIGHT_INIT, SQL_HIGHLIGHT_RECT_INIT};
 
   /* update fileinfo table (part 1) */
   static const char SQL_FILEINFO_ALTER[] = "ALTER TABLE fileinfo ADD COLUMN pages_per_row INTEGER;"
@@ -357,6 +378,7 @@ static void sqlite_db_check_layout(sqlite3* session, const int database_version,
       all_updates_ok = false;
     }
   }
+  /* version 5 added the highlights and highlight_rects tables, which are created above */
 
   /* update database version if all updates were successful */
   if (all_updates_ok == true) {
@@ -494,6 +516,146 @@ static bool sqlite_commit(sqlite3* session) {
 
   sqlite3_exec(session, "ROLLBACK;", NULL, 0, NULL);
   return false;
+}
+
+/* delete the rows of one highlight from both tables */
+static bool sqlite_delete_highlight_rows(sqlite3* session, const char* file, const char* id) {
+  static const char SQL_HIGHLIGHT_RECT_REMOVE[] = "DELETE FROM highlight_rects WHERE file = ? AND highlight_id = ?;";
+  static const char SQL_HIGHLIGHT_REMOVE[]      = "DELETE FROM highlights WHERE file = ? AND id = ?;";
+
+  const char* statements[] = {SQL_HIGHLIGHT_RECT_REMOVE, SQL_HIGHLIGHT_REMOVE};
+  for (size_t idx = 0; idx != G_N_ELEMENTS(statements); ++idx) {
+    g_autoptr(sqlite3_stmt) stmt = prepare_statement(session, statements[idx]);
+    if (stmt == NULL || sqlite3_bind_text(stmt, 1, file, -1, NULL) != SQLITE_OK ||
+        sqlite3_bind_text(stmt, 2, id, -1, NULL) != SQLITE_OK || sqlite3_step(stmt) != SQLITE_DONE) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
+static bool sqlite_add_highlight(zathura_database_t* db, const char* file, zathura_highlight_t* highlight) {
+  g_return_val_if_fail(db != NULL && file != NULL && highlight != NULL, false);
+
+  static const char SQL_HIGHLIGHT_ADD[] =
+      "INSERT INTO highlights (file, id, page, color, text, created) VALUES (?, ?, ?, ?, ?, ?);";
+  static const char SQL_HIGHLIGHT_RECT_ADD[] =
+      "INSERT INTO highlight_rects (file, highlight_id, idx, x1, y1, x2, y2) VALUES (?, ?, ?, ?, ?, ?, ?);";
+
+  ZathuraSQLDatabase* sqldb       = ZATHURA_SQLDATABASE(db);
+  ZathuraSQLDatabasePrivate* priv = zathura_sqldatabase_get_instance_private(sqldb);
+
+  if (sqlite3_exec(priv->session, "BEGIN;", NULL, 0, NULL) != SQLITE_OK) {
+    return false;
+  }
+
+  /* replace any rows already stored under this id */
+  g_autofree char* color            = gdk_rgba_to_string(&highlight->color);
+  g_autoptr(sqlite3_stmt) stmt      = prepare_statement(priv->session, SQL_HIGHLIGHT_ADD);
+  g_autoptr(sqlite3_stmt) rect_stmt = prepare_statement(priv->session, SQL_HIGHLIGHT_RECT_ADD);
+  bool status = stmt != NULL && rect_stmt != NULL &&
+                sqlite_delete_highlight_rows(priv->session, file, highlight->id) == true &&
+                sqlite3_bind_text(stmt, 1, file, -1, NULL) == SQLITE_OK &&
+                sqlite3_bind_text(stmt, 2, highlight->id, -1, NULL) == SQLITE_OK &&
+                sqlite3_bind_int(stmt, 3, highlight->page) == SQLITE_OK &&
+                sqlite3_bind_text(stmt, 4, color, -1, NULL) == SQLITE_OK &&
+                sqlite3_bind_text(stmt, 5, highlight->text, -1, NULL) == SQLITE_OK &&
+                sqlite3_bind_int64(stmt, 6, highlight->created) == SQLITE_OK && sqlite3_step(stmt) == SQLITE_DONE;
+
+  for (size_t idx = 0; idx != girara_list_size(highlight->rectangles) && status; ++idx) {
+    const zathura_rectangle_t* rect = girara_list_nth(highlight->rectangles, idx);
+
+    sqlite3_reset(rect_stmt);
+    status = sqlite3_bind_text(rect_stmt, 1, file, -1, NULL) == SQLITE_OK &&
+             sqlite3_bind_text(rect_stmt, 2, highlight->id, -1, NULL) == SQLITE_OK &&
+             sqlite3_bind_int64(rect_stmt, 3, idx) == SQLITE_OK &&
+             sqlite3_bind_double(rect_stmt, 4, rect->x1) == SQLITE_OK &&
+             sqlite3_bind_double(rect_stmt, 5, rect->y1) == SQLITE_OK &&
+             sqlite3_bind_double(rect_stmt, 6, rect->x2) == SQLITE_OK &&
+             sqlite3_bind_double(rect_stmt, 7, rect->y2) == SQLITE_OK && sqlite3_step(rect_stmt) == SQLITE_DONE;
+  }
+
+  if (status == false) {
+    girara_error("Failed to add highlight.");
+    sqlite3_exec(priv->session, "ROLLBACK;", NULL, 0, NULL);
+    return false;
+  }
+  return sqlite_commit(priv->session);
+}
+
+static bool sqlite_remove_highlight(zathura_database_t* db, const char* file, const char* id) {
+  g_return_val_if_fail(db != NULL && file != NULL && id != NULL, false);
+
+  ZathuraSQLDatabase* sqldb       = ZATHURA_SQLDATABASE(db);
+  ZathuraSQLDatabasePrivate* priv = zathura_sqldatabase_get_instance_private(sqldb);
+
+  if (sqlite3_exec(priv->session, "BEGIN;", NULL, 0, NULL) != SQLITE_OK) {
+    return false;
+  }
+
+  if (sqlite_delete_highlight_rows(priv->session, file, id) == false) {
+    girara_error("Failed to remove highlight.");
+    sqlite3_exec(priv->session, "ROLLBACK;", NULL, 0, NULL);
+    return false;
+  }
+  return sqlite_commit(priv->session);
+}
+
+static bool sqlite_load_highlights(zathura_database_t* db, const char* file, girara_list_t* target_list) {
+  g_return_val_if_fail(db != NULL && file != NULL && target_list != NULL, false);
+
+  /* one row per rectangle, ordered so that the rectangles of a highlight are contiguous */
+  static const char SQL_HIGHLIGHT_SELECT[] =
+      "SELECT h.id, h.page, h.color, h.text, h.created, r.x1, r.y1, r.x2, r.y2 FROM highlights h "
+      "JOIN highlight_rects r ON r.file = h.file AND r.highlight_id = h.id "
+      "WHERE h.file = ? ORDER BY h.created, h.id, r.idx;";
+
+  ZathuraSQLDatabase* sqldb       = ZATHURA_SQLDATABASE(db);
+  ZathuraSQLDatabasePrivate* priv = zathura_sqldatabase_get_instance_private(sqldb);
+
+  g_autoptr(sqlite3_stmt) stmt = prepare_statement(priv->session, SQL_HIGHLIGHT_SELECT);
+  if (stmt == NULL) {
+    return false;
+  }
+
+  if (sqlite3_bind_text(stmt, 1, file, -1, NULL) != SQLITE_OK) {
+    girara_error("Failed to bind arguments.");
+    return false;
+  }
+
+  zathura_highlight_t* highlight = NULL;
+  int res                        = SQLITE_DONE;
+  while ((res = sqlite3_step(stmt)) == SQLITE_ROW) {
+    const char* id = (const char*)sqlite3_column_text(stmt, 0);
+
+    if (highlight == NULL || g_strcmp0(highlight->id, id) != 0) {
+      GdkRGBA color            = {0};
+      const char* color_string = (const char*)sqlite3_column_text(stmt, 2);
+      if (color_string == NULL || parse_color(&color, color_string) == false) {
+        girara_warning("Failed to parse color for highlight %s.", id);
+      }
+
+      highlight = zathura_highlight_new(id, sqlite3_column_int(stmt, 1), girara_list_new_with_free(g_free), color,
+                                        sqlite3_column_text_dup(stmt, 3));
+      if (highlight == NULL) {
+        continue;
+      }
+      highlight->created = sqlite3_column_int64(stmt, 4);
+      girara_list_append(target_list, highlight);
+    }
+
+    zathura_rectangle_t* rect = g_try_malloc0(sizeof(zathura_rectangle_t));
+    if (rect != NULL) {
+      rect->x1 = sqlite3_column_double(stmt, 5);
+      rect->y1 = sqlite3_column_double(stmt, 6);
+      rect->x2 = sqlite3_column_double(stmt, 7);
+      rect->y2 = sqlite3_column_double(stmt, 8);
+      girara_list_append(highlight->rectangles, rect);
+    }
+  }
+
+  return res == SQLITE_DONE;
 }
 
 static bool sqlite_save_jumplist(zathura_database_t* db, const char* file, girara_list_t* jumplist) {
@@ -893,6 +1055,9 @@ static void zathura_database_interface_init(ZathuraDatabaseInterface* iface) {
   iface->add_bookmark          = sqlite_add_bookmark;
   iface->remove_bookmark       = sqlite_remove_bookmark;
   iface->load_bookmarks        = sqlite_load_bookmarks;
+  iface->add_highlight         = sqlite_add_highlight;
+  iface->remove_highlight      = sqlite_remove_highlight;
+  iface->load_highlights       = sqlite_load_highlights;
   iface->load_jumplist         = sqlite_load_jumplist;
   iface->save_jumplist         = sqlite_save_jumplist;
   iface->set_fileinfo          = sqlite_set_fileinfo;

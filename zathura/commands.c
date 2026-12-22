@@ -14,6 +14,7 @@
 
 #include "adjustment.h"
 #include "bookmarks.h"
+#include "highlights.h"
 #include "config.h"
 #include "database.h"
 #include "dbus-interface.h"
@@ -146,6 +147,158 @@ bool cmd_bookmark_open(girara_session_t* session, girara_list_t* argument_list) 
   const bool has_position = bookmark->x != DBL_MIN && bookmark->y != DBL_MIN;
   page_set(zathura, bookmark->page - 1, has_position ? bookmark->x : -1, has_position ? bookmark->y : -1, false);
   zathura_jumplist_add(zathura);
+
+  return true;
+}
+
+bool cmd_highlight_create(girara_session_t* session, girara_list_t* argument_list) {
+  g_return_val_if_fail(session != NULL, false);
+  g_return_val_if_fail(session->global.data != NULL, false);
+  zathura_t* zathura           = session->global.data;
+  zathura_document_t* document = zathura_get_document(zathura);
+  if (document == NULL) {
+    girara_notify(session, GIRARA_ERROR, _("No document opened."));
+    return false;
+  }
+
+  const unsigned int argc = girara_list_size(argument_list);
+  if (argc > 1) {
+    girara_notify(session, GIRARA_ERROR, _("Invalid number of arguments given."));
+    return false;
+  }
+
+  GdkRGBA color;
+  if (argc == 1) {
+    const char* color_string = girara_list_nth(argument_list, 0);
+    if (parse_color(&color, color_string) == false) {
+      girara_notify(session, GIRARA_ERROR, _("Invalid color: %s"), color_string);
+      return false;
+    }
+    /* an explicit color becomes the new user-defined palette slot */
+    zathura_highlight_set_custom_color(zathura, color);
+  } else {
+    color = zathura_highlight_get_active_color(zathura);
+  }
+
+  const unsigned int number_of_pages = zathura_document_get_number_of_pages(document);
+  for (unsigned int idx = 0; idx != number_of_pages; ++idx) {
+    ZathuraPageWidget* page_widget = zathura_document_widget_get_page(zathura->ui.document_widget, idx);
+    if (page_widget == NULL || zathura_page_widget_has_selection(page_widget) == false) {
+      continue;
+    }
+
+    if (zathura_page_widget_commit_highlight(page_widget, color) == true) {
+      girara_notify(session, GIRARA_INFO, _("Highlight added."));
+      return true;
+    }
+  }
+
+  girara_notify(session, GIRARA_ERROR, _("No text selected."));
+  return false;
+}
+
+bool cmd_highlight_delete(girara_session_t* session, girara_list_t* argument_list) {
+  g_return_val_if_fail(session != NULL, false);
+  g_return_val_if_fail(session->global.data != NULL, false);
+  zathura_t* zathura = session->global.data;
+  if (zathura_has_document(zathura) == false) {
+    girara_notify(session, GIRARA_ERROR, _("No document opened."));
+    return false;
+  }
+
+  const unsigned int argc = girara_list_size(argument_list);
+  if (argc != 1) {
+    girara_notify(session, GIRARA_ERROR, _("Invalid number of arguments given."));
+    return false;
+  }
+
+  const char* id                 = girara_list_nth(argument_list, 0);
+  zathura_highlight_t* highlight = zathura_highlight_get(zathura, id);
+  if (highlight == NULL) {
+    girara_notify(session, GIRARA_ERROR, _("No such highlight: %s"), id);
+    return false;
+  }
+
+  const unsigned int page = highlight->page;
+  const char* path        = zathura_document_get_path(zathura_get_document(zathura));
+  if (zathura_db_remove_highlight(zathura->database, path, highlight->id) == false) {
+    girara_warning("Failed to remove highlight from database.");
+  }
+  zathura_highlight_remove(zathura, highlight);
+
+  ZathuraPageWidget* page_widget = zathura_document_widget_get_page(zathura->ui.document_widget, page);
+  if (page_widget != NULL) {
+    zathura_page_widget_invalidate_highlights(page_widget);
+  }
+
+  girara_notify(session, GIRARA_INFO, _("Removed highlight: %s"), id);
+
+  return true;
+}
+
+/* girara_notify renders as a single label with no line cap or scrolling, so
+ * an unbounded highlight count can grow it to cover the whole window */
+#define HIGHLIGHT_LIST_MAX_ENTRIES 30
+
+bool cmd_highlight_list(girara_session_t* session, girara_list_t* argument_list) {
+  g_return_val_if_fail(session != NULL, false);
+  g_return_val_if_fail(session->global.data != NULL, false);
+  zathura_t* zathura = session->global.data;
+  if (zathura_has_document(zathura) == false) {
+    girara_notify(session, GIRARA_ERROR, _("No document opened."));
+    return false;
+  }
+
+  const unsigned int argc = girara_list_size(argument_list);
+  if (argc > 1) {
+    girara_notify(session, GIRARA_ERROR, _("Invalid number of arguments given."));
+    return false;
+  }
+
+  bool show_all = false;
+  if (argc == 1) {
+    const char* arg = girara_list_nth(argument_list, 0);
+    if (g_strcmp0(arg, "all") != 0) {
+      girara_notify(session, GIRARA_ERROR, _("Invalid argument: %s"), arg);
+      return false;
+    }
+    show_all = true;
+  }
+
+  const unsigned int current_page = zathura_document_widget_get_current_page_number(zathura->ui.document_widget);
+
+  g_autoptr(GString) string = g_string_new(NULL);
+  unsigned int total        = 0;
+  unsigned int shown        = 0;
+  for (size_t idx = 0; idx != girara_list_size(zathura->highlights.highlights); ++idx) {
+    zathura_highlight_t* highlight = girara_list_nth(zathura->highlights.highlights, idx);
+    if (show_all == false && highlight->page != current_page) {
+      continue;
+    }
+
+    ++total;
+    if (shown >= HIGHLIGHT_LIST_MAX_ENTRIES) {
+      continue;
+    }
+    ++shown;
+
+    g_autofree gchar* line = g_markup_printf_escaped("<b>%.8s</b> (page %u): %s\n", highlight->id, highlight->page + 1,
+                                                     highlight->text != NULL ? highlight->text : "");
+    g_string_append(string, line);
+  }
+
+  if (total > shown) {
+    g_string_append_printf(string, _("... and %u more (:hllist all)\n"), total - shown);
+  }
+
+  if (string->len > 0) {
+    g_string_set_size(string, string->len - 1);
+    girara_notify(session, GIRARA_INFO, "%s", string->str);
+  } else if (show_all == false) {
+    girara_notify(session, GIRARA_INFO, _("No highlights on this page."));
+  } else {
+    girara_notify(session, GIRARA_INFO, _("No highlights available."));
+  }
 
   return true;
 }
