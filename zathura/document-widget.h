@@ -631,7 +631,7 @@ void zathura_document_widget_get_stored_position(ZathuraDocumentWidget* document
                                                  double* position_y);
 
 /**
- * Convert a stored position to the current layout mode. It is set to -1 if it is not on the page.
+ * Convert a stored position to the current layout mode.
  *
  * @param document The document widget
  * @param page_id The page of the position

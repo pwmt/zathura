@@ -556,7 +556,8 @@ bool girara_set_view(girara_session_t* session, GtkWidget* widget) {
   gtk_widget_set_visible(widget, true);
   gtk_stack_set_visible_child(GTK_STACK(session->gtk.view), widget);
   /* keep the focus while the user is typing */
-  if (!(gtk_widget_get_state_flags(GTK_WIDGET(girara_get_active_entry(session))) & GTK_STATE_FLAG_FOCUS_WITHIN)) {
+  GtkWidget* focus = gtk_window_get_focus(GTK_WINDOW(session->gtk.window));
+  if (focus == NULL || !gtk_widget_is_ancestor(focus, GTK_WIDGET(girara_get_active_entry(session)))) {
     girara_focus_view(session);
   }
 

@@ -1738,8 +1738,9 @@ bool page_set(zathura_t* zathura, unsigned int page_id, double position_x, doubl
 
   // convert page-relative positions to document-relative positions
   ZathuraDocumentWidget* widget = zathura->ui.document_widget;
-  if (page_relative && (position_x >= 0 || position_y >= 0)) {
-    zathura_document_widget_page_position_to_document(widget, page_id, &position_x, &position_y);
+  if (page_relative) {
+    zathura_document_widget_page_position_to_document(widget, page_id, position_x >= 0 ? &position_x : NULL,
+                                                      position_y >= 0 ? &position_y : NULL);
   }
 
   const bool ret = position_set(zathura, position_x, position_y);

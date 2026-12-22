@@ -710,6 +710,13 @@ static int position_compare(const visual_position_t* a, const visual_position_t*
   return 0;
 }
 
+/* size of the scrollable area, which is only one page in single page mode */
+static void visual_scroll_size(zathura_t* zathura, unsigned int* height, unsigned int* width) {
+  GtkScrollable* scrollable = GTK_SCROLLABLE(zathura->ui.document_widget);
+  *height                   = gtk_adjustment_get_upper(gtk_scrollable_get_vadjustment(scrollable));
+  *width                    = gtk_adjustment_get_upper(gtk_scrollable_get_hadjustment(scrollable));
+}
+
 /* position of the center of a rectangle of a page in the document, in the units of the document position */
 static void visual_point_to_position(zathura_t* zathura, unsigned int page_index, zathura_rectangle_t rect,
                                      double* pos_x, double* pos_y) {
@@ -717,20 +724,16 @@ static void visual_point_to_position(zathura_t* zathura, unsigned int page_index
   zathura_rectangle_t rectangle = zathura_page_widget_recalc_rectangle(
       zathura_document_widget_ensure_page(zathura->ui.document_widget, zathura_page_get_index(page)), rect);
 
-  unsigned int page_height = 0;
-  unsigned int page_width  = 0;
-  page_calc_height_width(zathura->ui.document_widget, page, &page_height, &page_width, true);
+  double origin_x = 0;
+  double origin_y = 0;
+  zathura_document_widget_get_page_origin(zathura->ui.document_widget, page_index, &origin_x, &origin_y);
 
-  *pos_x = (rectangle.x1 + rectangle.x2) / 2 / page_width;
-  *pos_y = (rectangle.y1 + rectangle.y2) / 2 / page_height;
-  zathura_document_widget_page_position_to_document(zathura->ui.document_widget, page_index, pos_x, pos_y);
-}
+  unsigned int height = 0;
+  unsigned int width  = 0;
+  visual_scroll_size(zathura, &height, &width);
 
-/* size of the scrollable area, which is only one page in single page mode */
-static void visual_scroll_size(zathura_t* zathura, unsigned int* height, unsigned int* width) {
-  GtkScrollable* scrollable = GTK_SCROLLABLE(zathura->ui.document_widget);
-  *height                   = gtk_adjustment_get_upper(gtk_scrollable_get_vadjustment(scrollable));
-  *width                    = gtk_adjustment_get_upper(gtk_scrollable_get_hadjustment(scrollable));
+  *pos_x = (origin_x + (rectangle.x1 + rectangle.x2) / 2) / width;
+  *pos_y = (origin_y + (rectangle.y1 + rectangle.y2) / 2) / height;
 }
 
 /* half of the viewport in the units of the document position */
@@ -2217,7 +2220,7 @@ void zathura_visual_jump(zathura_t* zathura) {
 /* Mouse selection over several pages */
 
 /* dragging scrolls only at the edge of the view, text next to it can still be selected */
-static const double mouse_scroll_margin = 1;
+static const double mouse_scroll_margin = 2;
 
 /* smallest scroll step while dragging */
 static const double mouse_scroll_step = 10;
