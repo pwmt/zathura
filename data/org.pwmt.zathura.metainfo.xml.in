@@ -67,6 +67,32 @@
     <control>touch</control>
   </recommends>
   <releases>
+    <release version="2026.12.22" date="2026-12-22">
+      <description>
+        <p>Require Gtk 4.14</p>
+        <p>Add keyboard text selection and allow copying text across pages (#443, #748)</p>
+        <p>Preview link targets on hover (#577)</p>
+        <p>Improve scrolling performance at fractional scales and fix pointer tracking while dragging (#997, #998)</p>
+        <p>Fix page positioning while pages load and keep the target page selected after jumps and link navigation (#1049, #1091)</p>
+        <p>Update display resolution when moving a window between monitors (#1084)</p>
+        <p>Fix crashes when closing a window and preserve the last page and zoom level</p>
+        <p>Fix memory leaks and enforce the page cache limit for preloaded pages</p>
+        <p>Fix mouse button mappings, uppercase quickmarks and search wraparound</p>
+        <p>Fix SyncTeX forward searches at startup and preserve the view when no match is found</p>
+        <p>Prevent argument injection when following links, launching external commands or opening multiple files</p>
+        <p>Tighten sandbox restrictions and fix sandbox compatibility with comic books, PDF signatures and RISC-V systems</p>
+      </description>
+      <issues>
+        <issue url="https://github.com/pwmt/zathura/issues/443">#443</issue>
+        <issue url="https://github.com/pwmt/zathura/issues/577">#577</issue>
+        <issue url="https://github.com/pwmt/zathura/issues/748">#748</issue>
+        <issue url="https://github.com/pwmt/zathura/issues/997">#997</issue>
+        <issue url="https://github.com/pwmt/zathura/issues/998">#998</issue>
+        <issue url="https://github.com/pwmt/zathura/issues/1049">#1049</issue>
+        <issue url="https://github.com/pwmt/zathura/issues/1084">#1084</issue>
+        <issue url="https://github.com/pwmt/zathura/issues/1091">#1091</issue>
+      </issues>
+    </release>
     <release version="2026.10.23" date="2026-10-23">
       <description>
         <p>Fix document flicker on reload (#1049)</p>

@@ -21,7 +21,6 @@
 typedef struct private_s {
   GThreadPool* pool;       /**< Pool of threads */
   girara_list_t* requests; /**< Render requests */
-  GMutex mutex;            /**< Render lock */
 
   /**
    * Page cache
@@ -79,6 +78,8 @@ static bool page_cache_is_full(ZathuraRenderer* renderer, bool* result);
 typedef struct render_job_s {
   ZathuraRenderRequest* request;
   atomic_uint generation;
+  double scale;
+  double device_scale;
 } render_job_t;
 
 /* init, new and free for ZathuraRenderer */
@@ -94,7 +95,6 @@ static void zathura_renderer_init(ZathuraRenderer* renderer) {
   priv->pool                   = g_thread_pool_new(render_job, renderer, 1, TRUE, NULL);
   priv->about_to_close         = false;
   g_thread_pool_set_sort_function(priv->pool, render_thread_sort, NULL);
-  g_mutex_init(&priv->mutex);
 
   /* recolor */
   priv->recolor.enabled          = false;
@@ -144,7 +144,6 @@ static void renderer_finalize(GObject* object) {
   ZathuraRendererPrivate* priv = zathura_renderer_get_instance_private(renderer);
 
   zathura_renderer_stop(renderer);
-  g_mutex_clear(&(priv->mutex));
 
   g_free(priv->page_cache.cache);
   girara_list_free(priv->requests);
@@ -168,6 +167,7 @@ static void renderer_register_request(ZathuraRenderer* renderer, ZathuraRenderRe
 
 enum {
   REQUEST_COMPLETED,
+  REQUEST_FAILED,
   REQUEST_CACHE_ADDED,
   REQUEST_CACHE_INVALIDATED,
   REQUEST_LAST_SIGNAL,
@@ -184,6 +184,9 @@ static void zathura_render_request_class_init(ZathuraRenderRequestClass* class) 
   request_signals[REQUEST_COMPLETED] =
       g_signal_new("completed", ZATHURA_TYPE_RENDER_REQUEST, G_SIGNAL_RUN_LAST, 0, NULL, NULL,
                    g_cclosure_marshal_generic, G_TYPE_NONE, 1, G_TYPE_POINTER);
+
+  request_signals[REQUEST_FAILED] = g_signal_new("failed", ZATHURA_TYPE_RENDER_REQUEST, G_SIGNAL_RUN_LAST, 0, NULL,
+                                                 NULL, g_cclosure_marshal_generic, G_TYPE_NONE, 0);
 
   request_signals[REQUEST_CACHE_ADDED] = g_signal_new("cache-added", ZATHURA_TYPE_RENDER_REQUEST, G_SIGNAL_RUN_LAST, 0,
                                                       NULL, NULL, g_cclosure_marshal_generic, G_TYPE_NONE, 0);
@@ -349,20 +352,6 @@ void zathura_renderer_get_recolor_colors(ZathuraRenderer* renderer, GdkRGBA* lig
   }
 }
 
-void zathura_renderer_lock(ZathuraRenderer* renderer) {
-  g_return_if_fail(ZATHURA_IS_RENDERER(renderer));
-
-  ZathuraRendererPrivate* priv = zathura_renderer_get_instance_private(renderer);
-  g_mutex_lock(&priv->mutex);
-}
-
-void zathura_renderer_unlock(ZathuraRenderer* renderer) {
-  g_return_if_fail(ZATHURA_IS_RENDERER(renderer));
-
-  ZathuraRendererPrivate* priv = zathura_renderer_get_instance_private(renderer);
-  g_mutex_unlock(&priv->mutex);
-}
-
 void zathura_renderer_stop(ZathuraRenderer* renderer) {
   g_return_if_fail(ZATHURA_IS_RENDERER(renderer));
   ZathuraRendererPrivate* priv = zathura_renderer_get_instance_private(renderer);
@@ -380,24 +369,33 @@ void zathura_renderer_stop(ZathuraRenderer* renderer) {
 
 /* ZathuraRenderRequest methods */
 
-void zathura_render_request(ZathuraRenderRequest* request, gint64 last_view_time) {
+static bool request_has_pending_jobs(ZathuraRenderRequestPrivate* request_priv) {
+  for (size_t idx = 0; idx != girara_list_size(request_priv->active_jobs); ++idx) {
+    render_job_t* job = girara_list_nth(request_priv->active_jobs, idx);
+    if (job->generation == request_priv->generation) {
+      return true;
+    }
+  }
+  return false;
+}
+
+static bool render_request_is_pending(ZathuraRenderRequest* request) {
+  g_return_val_if_fail(ZATHURA_IS_RENDER_REQUEST(request), false);
+  ZathuraRenderRequestPrivate* priv = zathura_render_request_get_instance_private(request);
+  g_mutex_lock(&priv->jobs_mutex);
+  const bool pending = request_has_pending_jobs(priv);
+  g_mutex_unlock(&priv->jobs_mutex);
+  return pending;
+}
+
+void zathura_render_request(ZathuraRenderRequest* request, gint64 last_view_time, double scale, double device_scale) {
   g_return_if_fail(ZATHURA_IS_RENDER_REQUEST(request));
 
   ZathuraRenderRequestPrivate* request_priv = zathura_render_request_get_instance_private(request);
   g_mutex_lock(&request_priv->jobs_mutex);
 
-  bool unfinished_jobs = false;
-  /* check if there are any active jobs left */
-  for (size_t idx = 0; idx != girara_list_size(request_priv->active_jobs); ++idx) {
-    render_job_t* job = girara_list_nth(request_priv->active_jobs, idx);
-    if (job->generation == request_priv->generation) {
-      unfinished_jobs = true;
-      break;
-    }
-  }
-
   /* only add a new job if there are no active ones left */
-  if (!unfinished_jobs) {
+  if (!request_has_pending_jobs(request_priv)) {
     if (!request_priv->renderer) {
       g_mutex_unlock(&request_priv->jobs_mutex);
       return;
@@ -417,8 +415,10 @@ void zathura_render_request(ZathuraRenderRequest* request, gint64 last_view_time
       return;
     }
 
-    job->request    = g_object_ref(request);
-    job->generation = request_priv->generation;
+    job->request      = g_object_ref(request);
+    job->generation   = request_priv->generation;
+    job->scale        = scale;
+    job->device_scale = device_scale;
     girara_list_append(request_priv->active_jobs, job);
 
     g_thread_pool_push(priv->pool, job, NULL);
@@ -472,20 +472,25 @@ static gboolean emit_completed_signal(void* data) {
   ZathuraRendererPrivate* priv              = zathura_renderer_get_instance_private(request_priv->renderer);
 
   if (!priv->about_to_close && !render_job_is_stale(job)) {
-    /* emit the signal */
+    // Emit the signal
     girara_debug("Emitting signal for page %u", zathura_page_get_index(request_priv->page) + 1);
-    g_signal_emit(job->request, request_signals[REQUEST_COMPLETED], 0, ecs->surface);
-  } else {
+    if (ecs->surface) {
+      g_signal_emit(job->request, request_signals[REQUEST_COMPLETED], 0, ecs->surface);
+    } else {
+      g_signal_emit(job->request, request_signals[REQUEST_FAILED], 0);
+    }
+  } else if (!priv->about_to_close) {
     girara_debug("Rendering of page %u aborted", zathura_page_get_index(request_priv->page) + 1);
   }
-  /* mark the request as done */
+
+  // Mark the request as done.
   remove_job_and_free(job);
 
-  /* clean up the data */
+  // Clean up
   cairo_surface_destroy(ecs->surface);
   g_free(ecs);
 
-  return FALSE;
+  return G_SOURCE_REMOVE;
 }
 
 static bool pixel_inside_rectangles(girara_list_t* rectangles, unsigned int x, unsigned int y) {
@@ -713,7 +718,7 @@ static void recolor_fast(ZathuraRendererPrivate* priv, unsigned int page_width, 
 }
 
 static void recolor(ZathuraRendererPrivate* priv, zathura_page_t* page, unsigned int page_width,
-                    unsigned int page_height, cairo_surface_t* surface, zathura_device_factors_t device_factors) {
+                    unsigned int page_height, cairo_surface_t* surface, double device_scale, double scale) {
   /* uses a representation of a rgb color as follows:
      - a lightness scalar (between 0,1), which is a weighted average of r, g, b,
      - a hue vector, which indicates a radian direction from the grey axis,
@@ -761,12 +766,16 @@ static void recolor(ZathuraRendererPrivate* priv, zathura_page_t* page, unsigned
         if (rect == NULL) {
           break;
         }
-        *rect = recalc_rectangle(page, image_it->position);
+
+        *rect = image_it->position;
+
         /* Scale rectangle coordinates by device factors to match surface pixel coordinates */
-        rect->x1 *= device_factors.x;
-        rect->x2 *= device_factors.x;
-        rect->y1 *= device_factors.y;
-        rect->y2 *= device_factors.y;
+        const double combined_scale = scale * device_scale;
+
+        rect->x1 *= combined_scale;
+        rect->x2 *= combined_scale;
+        rect->y1 *= combined_scale;
+        rect->y2 *= combined_scale;
         girara_list_append(rectangles, rect);
       }
     }
@@ -783,20 +792,19 @@ static void recolor(ZathuraRendererPrivate* priv, zathura_page_t* page, unsigned
 
 static bool invoke_completed_signal(render_job_t* job, cairo_surface_t* surface) {
   emit_completed_signal_t* ecs = g_try_malloc0(sizeof(emit_completed_signal_t));
-  if (ecs == NULL) {
+  if (!ecs) {
     return false;
   }
 
   ecs->job     = job;
-  ecs->surface = cairo_surface_reference(surface);
+  ecs->surface = surface != NULL ? cairo_surface_reference(surface) : NULL;
 
-  /* emit signal from the main context, i.e. the main thread */
-  g_main_context_invoke(NULL, emit_completed_signal, ecs);
+  // Emit signal from main thread.
+  g_idle_add_full(G_PRIORITY_DEFAULT, emit_completed_signal, ecs, NULL);
   return true;
 }
 
-static bool render_to_cairo_surface(cairo_surface_t* surface, zathura_page_t* page, ZathuraRenderer* renderer,
-                                    double real_scale) {
+static bool render_to_cairo_surface(cairo_surface_t* surface, zathura_page_t* page, double real_scale) {
   cairo_t* cairo = cairo_create(surface);
   if (cairo_status(cairo) != CAIRO_STATUS_SUCCESS) {
     return false;
@@ -812,13 +820,14 @@ static bool render_to_cairo_surface(cairo_surface_t* surface, zathura_page_t* pa
     cairo_scale(cairo, real_scale, real_scale);
   }
 
-  zathura_renderer_lock(renderer);
+  /* zathura_page_render serializes backend access with the document lock. */
   const int err = zathura_page_render(page, cairo, false);
-  zathura_renderer_unlock(renderer);
   cairo_destroy(cairo);
 
   return err == ZATHURA_ERROR_OK;
 }
+
+G_DEFINE_AUTOPTR_CLEANUP_FUNC(cairo_surface_t, cairo_surface_destroy)
 
 static bool render(render_job_t* job, ZathuraRenderRequest* request, ZathuraRenderer* renderer) {
   ZathuraRendererPrivate* priv              = zathura_renderer_get_instance_private(renderer);
@@ -826,7 +835,7 @@ static bool render(render_job_t* job, ZathuraRenderRequest* request, ZathuraRend
   zathura_page_t* page                      = request_priv->page;
 
   /* parse the page on first render */
-  if (zathura_renderer_load_page(renderer, page) == false) {
+  if (zathura_page_load(page, NULL) == false) {
     return false;
   }
 
@@ -835,21 +844,19 @@ static bool render(render_job_t* job, ZathuraRenderRequest* request, ZathuraRend
   unsigned int page_height = 0;
 
   /* page size in points */
-  zathura_document_t* document = zathura_page_get_document(page);
-  const double height          = zathura_page_get_height(page);
-  const double width           = zathura_page_get_width(page);
+  const double height = zathura_page_get_height(page);
+  const double width  = zathura_page_get_width(page);
 
-  zathura_device_factors_t device_factors = {0};
-  double real_scale                       = 1;
+  const double device_scale = job->device_scale;
+  double real_scale         = 1;
   if (request_priv->render_plain == false) {
     /* page size in user pixels based on document zoom: if PPI information is
      * correct, 100% zoom will result in 72 documents points per inch of screen
      * (i.e. document size on screen matching the physical paper size). */
-    real_scale = page_calc_height_width(document, page, &page_height, &page_width, false);
+    real_scale = page_calc_size(page, job->scale, 0, &page_height, &page_width);
 
-    device_factors = zathura_document_get_device_factors(document);
-    page_width *= device_factors.x;
-    page_height *= device_factors.y;
+    page_width *= device_scale;
+    page_height *= device_scale;
   } else {
     page_width  = width;
     page_height = height;
@@ -861,19 +868,18 @@ static bool render(render_job_t* job, ZathuraRenderRequest* request, ZathuraRend
   } else {
     format = CAIRO_FORMAT_RGB24;
   }
-  cairo_surface_t* surface = cairo_image_surface_create(format, page_width, page_height);
+
+  g_autoptr(cairo_surface_t) surface = cairo_image_surface_create(format, page_width, page_height);
   if (request_priv->render_plain == false) {
-    cairo_surface_set_device_scale(surface, device_factors.x, device_factors.y);
+    cairo_surface_set_device_scale(surface, device_scale, device_scale);
   }
 
   if (cairo_surface_status(surface) != CAIRO_STATUS_SUCCESS) {
-    cairo_surface_destroy(surface);
     return false;
   }
 
   /* actually render to the surface */
-  if (!render_to_cairo_surface(surface, page, renderer, real_scale)) {
-    cairo_surface_destroy(surface);
+  if (!render_to_cairo_surface(surface, page, real_scale)) {
     return false;
   }
 
@@ -881,67 +887,61 @@ static bool render(render_job_t* job, ZathuraRenderRequest* request, ZathuraRend
   if (priv->about_to_close || render_job_is_stale(job)) {
     girara_debug("Rendering of page %u aborted", zathura_page_get_index(request_priv->page) + 1);
     remove_job_and_free(job);
-    cairo_surface_destroy(surface);
     return true;
   }
 
   /* recolor */
   if (request_priv->render_plain == false && priv->recolor.enabled == true) {
-    recolor(priv, page, page_width, page_height, surface, device_factors);
+    recolor(priv, page, page_width, page_height, surface, device_scale, real_scale);
   }
 
-  if (!invoke_completed_signal(job, surface)) {
-    cairo_surface_destroy(surface);
-    return false;
-  }
-
-  cairo_surface_destroy(surface);
-
-  return true;
-}
-
-bool zathura_renderer_load_page(ZathuraRenderer* renderer, zathura_page_t* page) {
-  g_return_val_if_fail(ZATHURA_IS_RENDERER(renderer) == TRUE, false);
-
-  /* zathura_page_load takes the document lock internally */
-  return zathura_page_load(page, NULL);
+  return invoke_completed_signal(job, surface);
 }
 
 /* render a page synchronously and return its surface */
-cairo_surface_t* zathura_renderer_render_page(ZathuraRenderer* renderer, zathura_page_t* page) {
+cairo_surface_t* zathura_renderer_render_page(ZathuraRenderer* renderer, zathura_page_t* page, double scale,
+                                              double device_scale) {
   g_return_val_if_fail(ZATHURA_IS_RENDERER(renderer), NULL);
   g_return_val_if_fail(page != NULL, NULL);
 
   ZathuraRendererPrivate* priv = zathura_renderer_get_instance_private(renderer);
-  zathura_document_t* document = zathura_page_get_document(page);
-
+  if (priv->about_to_close) {
+    return NULL;
+  }
+  /* Leave queued pages to the background renderer. */
+  for (size_t i = 0; i < girara_list_size(priv->requests); ++i) {
+    ZathuraRenderRequest* request             = girara_list_nth(priv->requests, i);
+    ZathuraRenderRequestPrivate* request_priv = zathura_render_request_get_instance_private(request);
+    if (request_priv->page == page && render_request_is_pending(request)) {
+      return NULL;
+    }
+  }
   /* parse the page on first render */
-  if (zathura_renderer_load_page(renderer, page) == false) {
+  if (zathura_page_load(page, NULL) == false) {
     return NULL;
   }
 
   unsigned int page_width = 0, page_height = 0;
-  const double real_scale = page_calc_height_width(document, page, &page_height, &page_width, false);
+  const double real_scale = page_calc_size(page, scale, 0, &page_height, &page_width);
 
-  const zathura_device_factors_t device_factors = zathura_document_get_device_factors(document);
-  page_width *= device_factors.x;
-  page_height *= device_factors.y;
+  page_width *= device_scale;
+  page_height *= device_scale;
 
   const cairo_format_t format = priv->recolor.enabled ? CAIRO_FORMAT_ARGB32 : CAIRO_FORMAT_RGB24;
   cairo_surface_t* surface    = cairo_image_surface_create(format, page_width, page_height);
-  cairo_surface_set_device_scale(surface, device_factors.x, device_factors.y);
+  cairo_surface_set_device_scale(surface, device_scale, device_scale);
   if (cairo_surface_status(surface) != CAIRO_STATUS_SUCCESS) {
     cairo_surface_destroy(surface);
     return NULL;
   }
 
-  if (render_to_cairo_surface(surface, page, renderer, real_scale) != true) {
+  if (render_to_cairo_surface(surface, page, real_scale) != true) {
     cairo_surface_destroy(surface);
     return NULL;
   }
 
   if (priv->recolor.enabled == true) {
-    recolor(priv, page, page_width, page_height, surface, device_factors);
+    recolor(priv, page, page_width, page_height, surface, device_scale, real_scale);
   }
 
   return surface;
@@ -964,7 +964,9 @@ static void render_job(void* data, void* user_data) {
   girara_debug("Rendering page %u ...", page_index + 1);
   if (render(job, request, renderer) != true) {
     girara_error("Rendering failed (page %u)\n", page_index + 1);
-    remove_job_and_free(job);
+    if (!invoke_completed_signal(job, NULL)) {
+      remove_job_and_free(job);
+    }
   }
 }
 
@@ -974,23 +976,7 @@ void render_all(zathura_t* zathura) {
     return;
   }
 
-  zathura_document_widget_compute_layout(ZATHURA_DOCUMENT_WIDGET(zathura->ui.document_widget));
-
-  /* unmark all pages */
-  const unsigned int number_of_pages = zathura_document_get_number_of_pages(document);
-  for (unsigned int page_id = 0; page_id < number_of_pages; ++page_id) {
-    zathura_page_t* page     = zathura_document_get_page(document, page_id);
-    unsigned int page_height = 0, page_width = 0;
-
-    page_calc_height_width(document, page, &page_height, &page_width, true);
-
-    girara_debug("Queuing resize for page %u to %u x %u.", page_id, page_width, page_height);
-    GtkWidget* widget = zathura_page_get_widget(zathura, page);
-    if (widget != NULL) {
-      zathura_page_widget_set_size_request(ZATHURA_PAGE_WIDGET(widget), page_width, page_height);
-      gtk_widget_queue_resize(widget);
-    }
-  }
+  zathura_document_widget_render_all(zathura->ui.document_widget);
 }
 
 static gint render_thread_sort(gconstpointer a, gconstpointer b, gpointer UNUSED(data)) {

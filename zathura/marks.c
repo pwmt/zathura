@@ -25,8 +25,13 @@ static gboolean cb_marks_one_shot(GtkEventControllerKey* controller, guint keyva
   zathura_t* zathura = session->global.data;
 
   GtkEventController* ctrl = GTK_EVENT_CONTROLLER(controller);
-  gboolean evaluate        = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(ctrl), "evaluate"));
+  bool evaluate            = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(ctrl), "evaluate")) != 0;
   GtkWidget* win           = gtk_event_controller_get_widget(ctrl);
+
+  /* an uppercase mark starts with a Shift press, the letter follows */
+  if (keyval == GDK_KEY_Shift_L || keyval == GDK_KEY_Shift_R) {
+    return FALSE;
+  }
 
   /* remove the controller from its own callback so it only fires once */
   gtk_widget_remove_controller(win, ctrl);
@@ -45,7 +50,7 @@ static gboolean cb_marks_one_shot(GtkEventControllerKey* controller, guint keyva
 }
 
 /* set up a one-shot controller, evaluate selects between add and evaluate */
-static void marks_install_one_shot(girara_session_t* session, gboolean evaluate) {
+static void marks_install_one_shot(girara_session_t* session, bool evaluate) {
   GtkEventController* ctrl = gtk_event_controller_key_new();
   gtk_event_controller_set_propagation_phase(ctrl, GTK_PHASE_CAPTURE);
   g_object_set_data(G_OBJECT(ctrl), "evaluate", GINT_TO_POINTER(evaluate));
@@ -58,7 +63,7 @@ bool sc_mark_add(girara_session_t* session, girara_argument_t* UNUSED(argument),
   g_return_val_if_fail(session != NULL, false);
   g_return_val_if_fail(session->gtk.view != NULL, false);
 
-  marks_install_one_shot(session, FALSE);
+  marks_install_one_shot(session, false);
   return true;
 }
 
@@ -67,27 +72,26 @@ bool sc_mark_evaluate(girara_session_t* session, girara_argument_t* UNUSED(argum
   g_return_val_if_fail(session != NULL, false);
   g_return_val_if_fail(session->gtk.view != NULL, false);
 
-  marks_install_one_shot(session, TRUE);
+  marks_install_one_shot(session, true);
   return true;
 }
 
 bool cmd_marks_add(girara_session_t* session, girara_list_t* argument_list) {
   g_return_val_if_fail(session != NULL, false);
   g_return_val_if_fail(session->global.data != NULL, false);
-  zathura_t* zathura = (zathura_t*)session->global.data;
+  zathura_t* zathura = session->global.data;
 
   if (girara_list_size(argument_list) < 1) {
     return false;
   }
 
   const char* key_string = girara_list_nth(argument_list, 0);
-
-  if (key_string == NULL || strlen(key_string) != 1) {
+  if (!key_string || strlen(key_string) != 1) {
     return false;
   }
 
   const char key = key_string[0];
-  if (((key >= 0x41 && key <= 0x5A) || (key >= 0x61 && key <= 0x7A)) == false) {
+  if (!((key >= 0x41 && key <= 0x5A) || (key >= 0x61 && key <= 0x7A))) {
     return false;
   }
 
@@ -110,26 +114,27 @@ bool cmd_marks_delete(girara_session_t* session, girara_list_t* argument_list) {
   }
 
   for (size_t idx = 0; idx != girara_list_size(argument_list); ++idx) {
-    char* key_string = girara_list_nth(argument_list, idx);
-    if (key_string == NULL) {
+    const char* key_string = girara_list_nth(argument_list, idx);
+    if (!key_string) {
       continue;
     }
 
     for (unsigned int i = 0; i < strlen(key_string); i++) {
       char key = key_string[i];
-      if (((key >= 0x41 && key <= 0x5A) || (key >= 0x61 && key <= 0x7A)) == false) {
+      if (!((key >= 0x41 && key <= 0x5A) || (key >= 0x61 && key <= 0x7A))) {
         continue;
       }
 
       /* search for existing mark */
-      for (size_t inner_idx = girara_list_size(zathura->global.marks); inner_idx; --inner_idx) {
-        zathura_mark_t* mark = girara_list_nth(zathura->global.marks, inner_idx - 1);
-        if (mark == NULL) {
+      for (size_t inner_idx = 0; inner_idx != girara_list_size(zathura->global.marks); ++inner_idx) {
+        zathura_mark_t* mark = girara_list_nth(zathura->global.marks, inner_idx);
+        if (!mark) {
           continue;
         }
 
         if (mark->key == key) {
           girara_list_remove(zathura->global.marks, mark);
+          break;
         }
       }
     }
@@ -143,12 +148,11 @@ static void mark_add(zathura_t* zathura, int key) {
     return;
   }
 
-  zathura_document_t* document = zathura_get_document(zathura);
-  unsigned int page_id         = zathura_document_get_current_page_number(document);
-  double position_x            = zathura_document_widget_get_position_x(zathura->ui.document_widget);
-  double position_y            = zathura_document_widget_get_position_y(zathura->ui.document_widget);
+  unsigned int page_id = zathura_document_widget_get_current_page_number(zathura->ui.document_widget);
+  double position_x    = zathura_document_widget_get_position_x(zathura->ui.document_widget);
+  double position_y    = zathura_document_widget_get_position_y(zathura->ui.document_widget);
 
-  double zoom = zathura_document_get_zoom(document);
+  double zoom = zathura_document_widget_get_zoom(zathura->ui.document_widget);
 
   /* search for existing mark */
   for (size_t idx = 0; idx != girara_list_size(zathura->global.marks); ++idx) {
@@ -164,7 +168,7 @@ static void mark_add(zathura_t* zathura, int key) {
 
   /* add new mark */
   zathura_mark_t* mark = g_try_malloc0(sizeof(zathura_mark_t));
-  if (mark == NULL) {
+  if (!mark) {
     return;
   }
 
@@ -178,23 +182,22 @@ static void mark_add(zathura_t* zathura, int key) {
 }
 
 static void mark_evaluate(zathura_t* zathura, int key) {
-  if (zathura == NULL || zathura->global.marks == NULL) {
+  if (!zathura || !zathura->global.marks) {
     return;
   }
 
   /* search for existing mark */
   for (size_t idx = 0; idx != girara_list_size(zathura->global.marks); ++idx) {
-    zathura_mark_t* mark = girara_list_nth(zathura->global.marks, idx);
-    if (mark != NULL && mark->key == key) {
-      zathura_document_set_zoom(zathura_get_document(zathura),
-                                zathura_correct_zoom_value(zathura->ui.session, mark->zoom));
+    const zathura_mark_t* mark = girara_list_nth(zathura->global.marks, idx);
+    if (mark && mark->key == key) {
+      zathura_jumplist_add(zathura);
+      zathura_document_widget_set_zoom(zathura->ui.document_widget,
+                                       zathura_correct_zoom_value(zathura->ui.session, mark->zoom));
 
-      adjust_view(zathura);
+      zathura_document_widget_adjust_view(zathura->ui.document_widget);
       zathura_document_widget_render_all(zathura->ui.document_widget);
 
-      zathura_jumplist_add(zathura);
-      page_set(zathura, mark->page);
-      position_set(zathura, mark->position_x, mark->position_y);
+      page_set(zathura, mark->page, mark->position_x, mark->position_y, false);
       zathura_jumplist_add(zathura);
 
       return;

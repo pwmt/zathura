@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Zlib
 
 env = [
   'G_TEST_SRCDIR=@0@'.format(meson.current_source_dir()),
@@ -38,6 +39,17 @@ utils = executable('test_utils', files('test_utils.c'),
   c_args: defines + flags
 )
 test('utils', utils,
+  timeout: 60*60,
+  protocol: 'tap',
+  env: env
+)
+
+visual = executable('test_visual', files('test_visual.c'),
+  dependencies: build_dependencies + test_dependencies,
+  include_directories: include_directories,
+  c_args: defines + flags
+)
+test('visual', visual,
   timeout: 60*60,
   protocol: 'tap',
   env: env

@@ -15,19 +15,20 @@
 
 #include "links-internal.h"
 #include "zathura.h"
-#include "render.h"
 #include "document.h"
+#include "database.h"
 #include "document-widget.h"
 #include "index-element-object.h"
 #include "utils.h"
 #include "shortcuts.h"
 #include "page-widget.h"
 #include "page.h"
+#include "render.h"
 #include "adjustment.h"
 #include "synctex.h"
 #include "dbus-interface.h"
 
-gboolean cb_destroy(GtkWidget* widget, zathura_t* zathura) {
+void cb_destroy(GtkWidget* widget, zathura_t* zathura) {
   /* hide the window on quit while the cleanup runs */
   if (widget == NULL && zathura != NULL && zathura->ui.session != NULL && zathura->ui.session->gtk.window != NULL) {
     gtk_widget_set_visible(zathura->ui.session->gtk.window, FALSE);
@@ -51,8 +52,6 @@ gboolean cb_destroy(GtkWidget* widget, zathura_t* zathura) {
   if (app != NULL) {
     g_application_quit(app);
   }
-
-  return TRUE;
 }
 
 void cb_buffer_changed(girara_session_t* session) {
@@ -90,122 +89,20 @@ static double page_position_y(GtkAdjustment* vadjustment) {
   return zathura_adjustment_get_ratio(vadjustment);
 }
 
-void cb_view_hadjustment_value_changed(GtkAdjustment* adjustment, gpointer data) {
-  zathura_t* zathura = data;
-  if (zathura_has_document(zathura) == false || zathura->ui.document_widget == NULL) {
-    return;
-  }
-  if (zathura_document_widget_mode_change_pending(zathura->ui.document_widget)) {
-    girara_debug("Handling view adjustment change while processing page mode change.");
+void cb_document_widget_position_changed(ZathuraDocumentWidget* widget, zathura_t* zathura) {
+  if (widget != zathura->ui.document_widget || !zathura_has_document(zathura) ||
+      girara_mode_get(zathura->ui.session) == zathura->modes.index) {
     return;
   }
 
-  /* Do nothing in index mode */
-  if (girara_mode_get(zathura->ui.session) == zathura->modes.index) {
-    return;
+  /* In single-page mode the page is selected explicitly; scrolling must preserve it. */
+  if (!in_single_page_mode(zathura)) {
+    GtkAdjustment* vertical = gtk_scrollable_get_vadjustment(GTK_SCROLLABLE(widget));
+    const unsigned int page =
+        position_to_page_number(zathura, zathura_document_widget_get_position_x(widget), page_position_y(vertical));
+    zathura_document_widget_set_current_page_number(zathura->ui.document_widget, page);
   }
-
-  zathura_document_widget_update_visible_pages(zathura->ui.document_widget);
-
-  zathura_document_t* document = zathura_get_document(zathura);
-  const double position_x      = zathura_adjustment_get_ratio(adjustment);
-  const double position_y      = zathura_document_widget_get_position_y(zathura->ui.document_widget);
-  GtkAdjustment* vadjustment   = gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(zathura->ui.view));
-  unsigned int page_id         = position_to_page_number(zathura, position_x, page_position_y(vadjustment));
-
-  zathura_document_widget_set_position_x(zathura->ui.document_widget, position_x);
-  zathura_document_widget_set_position_y(zathura->ui.document_widget, position_y);
-  /* In single-page mode the page is selected explicitly so scrolling must not change it */
-  if (in_single_page_mode(zathura) == false) {
-    zathura_document_set_current_page_number(document, page_id);
-  }
-
   statusbar_page_number_update(zathura);
-}
-
-void cb_view_vadjustment_value_changed(GtkAdjustment* adjustment, gpointer data) {
-  zathura_t* zathura = data;
-  if (zathura_has_document(zathura) == false || zathura->ui.document_widget == NULL) {
-    return;
-  }
-  if (zathura_document_widget_mode_change_pending(zathura->ui.document_widget)) {
-    girara_debug("Handling view adjustment change while processing page mode change.");
-    return;
-  }
-
-  /* Do nothing in index mode */
-  if (girara_mode_get(zathura->ui.session) == zathura->modes.index) {
-    return;
-  }
-
-  zathura_document_widget_update_visible_pages(zathura->ui.document_widget);
-
-  zathura_document_t* document = zathura_get_document(zathura);
-  const double position_x      = zathura_document_widget_get_position_x(zathura->ui.document_widget);
-  const double position_y      = zathura_adjustment_get_ratio(adjustment);
-  const unsigned int page_id   = position_to_page_number(zathura, position_x, page_position_y(adjustment));
-
-  zathura_document_widget_set_position_x(zathura->ui.document_widget, position_x);
-  zathura_document_widget_set_position_y(zathura->ui.document_widget, position_y);
-  /* In single-page mode the page is selected explicitly so scrolling must not change it */
-  if (in_single_page_mode(zathura) == false) {
-    zathura_document_set_current_page_number(document, page_id);
-  }
-
-  statusbar_page_number_update(zathura);
-}
-
-static void cb_view_adjustment_changed(GtkAdjustment* adjustment, zathura_t* zathura, bool width) {
-  /* Do nothing in index mode */
-  if (girara_mode_get(zathura->ui.session) == zathura->modes.index) {
-    return;
-  }
-
-  const zathura_adjust_mode_t adjust_mode = zathura_document_widget_get_adjust_mode(zathura->ui.document_widget);
-
-  /* Don't scroll, we're focusing the inputbar. */
-  if (adjust_mode == ZATHURA_ADJUST_INPUTBAR) {
-    return;
-  }
-
-  /* Save the viewport size */
-  const unsigned int size = floor(gtk_adjustment_get_page_size(adjustment));
-  if (width == true) {
-    zathura_document_widget_set_viewport_width(zathura->ui.document_widget, size);
-  } else {
-    zathura_document_widget_set_viewport_height(zathura->ui.document_widget, size);
-  }
-
-  // bounds from the old layout must not replace the pending page anchor.
-  if (zathura_document_widget_mode_change_pending(zathura->ui.document_widget)) {
-    girara_debug("Handling view adjustment change while processing page mode change.");
-    return;
-  }
-
-  /* store the position that was actually applied so it stays valid after the view is sized */
-  const double extent = gtk_adjustment_get_upper(adjustment) - gtk_adjustment_get_lower(adjustment);
-  if (extent > size) {
-    const double applied = zathura_adjustment_get_ratio(adjustment);
-    if (width == true) {
-      zathura_document_widget_set_position_x(zathura->ui.document_widget, applied);
-    } else {
-      zathura_document_widget_set_position_y(zathura->ui.document_widget, applied);
-    }
-  }
-}
-
-void cb_view_hadjustment_changed(GtkAdjustment* adjustment, gpointer data) {
-  zathura_t* zathura = data;
-  g_return_if_fail(zathura != NULL);
-
-  cb_view_adjustment_changed(adjustment, zathura, true);
-}
-
-void cb_view_vadjustment_changed(GtkAdjustment* adjustment, gpointer data) {
-  zathura_t* zathura = data;
-  g_return_if_fail(zathura != NULL);
-
-  cb_view_adjustment_changed(adjustment, zathura, false);
 }
 
 void cb_refresh_view(GtkWidget* GIRARA_UNUSED(view), gpointer data) {
@@ -215,24 +112,13 @@ void cb_refresh_view(GtkWidget* GIRARA_UNUSED(view), gpointer data) {
   }
 
   zathura_document_t* document = zathura_get_document(zathura);
-  unsigned int page_id         = zathura_document_get_current_page_number(document);
+  unsigned int page_id         = zathura_document_widget_get_current_page_number(zathura->ui.document_widget);
   zathura_page_t* page         = zathura_document_get_page(document, page_id);
   if (page == NULL) {
     return;
   }
 
-  if (zathura_document_widget_page_has_surface(zathura->ui.document_widget, page_id)) {
-    document_predecessor_free(zathura);
-  }
-
-  GtkAdjustment* vadj = gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(zathura->ui.view));
-  GtkAdjustment* hadj = gtk_scrolled_window_get_hadjustment(GTK_SCROLLED_WINDOW(zathura->ui.view));
-
-  const double position_x = zathura_document_widget_get_position_x(zathura->ui.document_widget);
-  const double position_y = zathura_document_widget_get_position_y(zathura->ui.document_widget);
-
-  zathura_adjustment_set_value_from_ratio(vadj, position_y);
-  zathura_adjustment_set_value_from_ratio(hadj, position_x);
+  zathura_document_widget_apply_position(zathura->ui.document_widget);
 
   statusbar_page_number_update(zathura);
 }
@@ -262,10 +148,9 @@ void cb_scale_factor(GObject* UNUSED(object), GParamSpec* UNUSED(pspec), gpointe
     return;
   }
 
-  zathura_document_t* document     = zathura_get_document(zathura);
-  zathura_device_factors_t current = zathura_document_get_device_factors(document);
-  if (fabs(new_factor - current.x) >= DBL_EPSILON || fabs(new_factor - current.y) >= DBL_EPSILON) {
-    zathura_document_set_device_factors(document, new_factor, new_factor);
+  const double current = zathura_document_widget_get_device_scale(zathura->ui.document_widget);
+  if (fabs(new_factor - current) >= DBL_EPSILON) {
+    zathura_document_widget_set_device_scale(zathura->ui.document_widget, new_factor);
     girara_debug("New device scale factor: %0.2f", new_factor);
     zathura_update_view_ppi(zathura);
     /* the viewport is not yet resized for the new scale, the size allocation that follows renders it */
@@ -292,6 +177,14 @@ void cb_view_realized(GtkWidget* widget, gpointer data) {
   /* run the scale handler when the display scale changes */
   g_signal_connect(G_OBJECT(surface), "notify::scale", G_CALLBACK(cb_scale_factor), zathura);
   cb_scale_factor(NULL, NULL, zathura);
+
+  /* moving the window to another monitor can change the PPI without changing the scale */
+  g_signal_connect(G_OBJECT(surface), "enter-monitor", G_CALLBACK(cb_surface_monitor), zathura);
+  g_signal_connect(G_OBJECT(surface), "leave-monitor", G_CALLBACK(cb_surface_monitor), zathura);
+}
+
+void cb_surface_monitor(GdkSurface* UNUSED(surface), GdkMonitor* UNUSED(monitor), gpointer data) {
+  zathura_update_view_ppi(data);
 }
 
 void cb_page_layout_value_changed(girara_session_t* session, const char* name, girara_setting_type_t UNUSED(type),
@@ -349,12 +242,10 @@ void cb_page_layout_value_changed(girara_session_t* session, const char* name, g
 
   /* padding/column changes shift each page's relative position, so re-anchor on the current page;
      otherwise its stale ratio leaves it off-screen and unrendered until the next manual scroll */
-  zathura_document_t* document    = zathura_get_document(zathura);
-  const unsigned int current_page = zathura_document_get_current_page_number(document);
+  const unsigned int current_page = zathura_document_widget_get_current_page_number(zathura->ui.document_widget);
   double anchor_x = 0.0, anchor_y = 0.0;
-  page_number_to_position(zathura, current_page, 0.5, 0.5, &anchor_x, &anchor_y);
-  zathura_document_widget_set_position_x(zathura->ui.document_widget, anchor_x);
-  zathura_document_widget_set_position_y(zathura->ui.document_widget, anchor_y);
+  page_number_to_position(zathura->ui.document_widget, current_page, 0.5, 0.5, &anchor_x, &anchor_y);
+  zathura_document_widget_set_position(document_widget, anchor_x, anchor_y);
   refresh_view(zathura);
 }
 
@@ -384,14 +275,14 @@ typedef enum zathura_link_action_e {
   ZATHURA_LINK_ACTION_DISPLAY
 } zathura_link_action_t;
 
-static gboolean handle_link(const char* input, girara_session_t* session, zathura_link_action_t action) {
-  g_return_val_if_fail(session != NULL, FALSE);
-  g_return_val_if_fail(session->global.data != NULL, FALSE);
+static bool handle_link(const char* input, girara_session_t* session, zathura_link_action_t action) {
+  g_return_val_if_fail(session != NULL, false);
+  g_return_val_if_fail(session->global.data != NULL, false);
 
   zathura_t* zathura = session->global.data;
 
   if (input == NULL || strlen(input) == 0) {
-    return FALSE;
+    return false;
   }
 
   unsigned int index = 0;
@@ -400,7 +291,7 @@ static gboolean handle_link(const char* input, girara_session_t* session, zathur
     index = num - 1;
   } else {
     girara_notify(session, GIRARA_WARNING, _("Invalid input '%s' given."), input);
-    return FALSE;
+    return false;
   }
 
   zathura_link_t* link = zathura_document_widget_get_visible_link(zathura->ui.document_widget, index);
@@ -427,7 +318,7 @@ static gboolean handle_link(const char* input, girara_session_t* session, zathur
     }
   }
 
-  return TRUE;
+  return true;
 }
 
 gboolean cb_sc_follow(GiraraDialog* UNUSED(inputbar), const char* input, void* data) {
@@ -457,17 +348,16 @@ void cb_file_monitor(ZathuraFileMonitor* monitor, girara_session_t* session) {
   g_main_context_invoke(NULL, file_monitor_reload, session);
 }
 
-static void password_dialog_info_free(zathura_password_dialog_info_t* dialog) {
-  if (dialog == NULL) {
-    return;
+void zathura_password_dialog_info_free(zathura_password_dialog_info_t* dialog) {
+  if (dialog) {
+    g_free(dialog->path);
+    g_free(dialog->uri);
+    g_free(dialog);
   }
-  g_free(dialog->path);
-  g_free(dialog->uri);
-  g_free(dialog);
 }
 
 static void cb_password_dialog_hide(GtkWidget* UNUSED(w), void* data) {
-  password_dialog_info_free(data);
+  zathura_password_dialog_info_free(data);
 }
 
 static void password_dialog_arm_hide(zathura_password_dialog_info_t* dialog) {
@@ -502,24 +392,34 @@ static gboolean password_dialog(gpointer data) {
 gboolean cb_password_dialog(GiraraDialog* inputbar, const char* input, void* data) {
   g_signal_handlers_disconnect_matched(inputbar, G_SIGNAL_MATCH_ID | G_SIGNAL_MATCH_DATA,
                                        g_signal_lookup("hide", GTK_TYPE_WIDGET), 0, NULL, NULL, data);
-  zathura_password_dialog_info_t* dialog = data;
+  g_autoptr(zathura_password_dialog_info_t) dialog = data;
   if (input == NULL || dialog == NULL || dialog->path == NULL || dialog->zathura == NULL) {
-    password_dialog_info_free(dialog);
     return false;
   }
 
-  /* no or empty password: ask again */
+  // No or empty password: ask again
   if (input == NULL || strlen(input) == 0) {
-    g_idle_add(password_dialog, dialog);
+    g_idle_add(password_dialog, g_steal_pointer(&dialog));
     return false;
+  }
+
+  // Passwort prompt from a reload leaves the password dialg open until the retry succeeds.
+  const bool reloading         = zathura_has_document(dialog->zathura);
+  zathura_fileinfo_t file_info = {0};
+  if (reloading) {
+    if (g_strcmp0(zathura_document_get_path(zathura_get_document(dialog->zathura)), dialog->path) != 0) {
+      return false;
+    }
+    file_info = zathura_get_fileinfo(dialog->zathura);
   }
 
   /* try to open document again */
-  if (document_open(dialog->zathura, dialog->path, dialog->uri, input, ZATHURA_PAGE_NUMBER_UNSPECIFIED, NULL) ==
-      false) {
-    g_idle_add(password_dialog, dialog);
-  } else {
-    password_dialog_info_free(dialog);
+  const int page_number = reloading ? ZATHURA_PAGE_NUMBER_UNSPECIFIED : dialog->page_number;
+  const bool opened =
+      document_open(dialog->zathura, dialog->path, dialog->uri, input, page_number, reloading ? &file_info : NULL);
+  g_free(file_info.first_page_column_list);
+  if (!opened) {
+    g_idle_add(password_dialog, g_steal_pointer(&dialog));
   }
 
   return true;
@@ -533,18 +433,8 @@ void cb_setting_recolor_change(girara_session_t* session, const char* name, gira
   g_return_if_fail(name != NULL);
   zathura_t* zathura = session->global.data;
 
-  const bool bool_value = *((const bool*)value);
-
-  if (zathura->sync.render_thread != NULL &&
-      zathura_renderer_recolor_enabled(zathura->sync.render_thread) != bool_value) {
-    zathura_renderer_enable_recolor(zathura->sync.render_thread, bool_value);
-    zathura_document_widget_render_all(zathura->ui.document_widget);
-
-    // the old page thumbnails have been rendered with the old setting, so we need to drop all of them
-    // TODO: move this somewhere it makes sense
-    if (zathura->ui.document_widget) {
-      zathura_document_widget_clear_thumbnails(ZATHURA_DOCUMENT_WIDGET(zathura->ui.document_widget));
-    }
+  if (zathura->ui.document_widget) {
+    zathura_document_widget_set_recolor(zathura->ui.document_widget, *(const bool*)value);
   }
 }
 
@@ -556,12 +446,8 @@ void cb_setting_recolor_keep_hue_change(girara_session_t* session, const char* n
   g_return_if_fail(name != NULL);
   zathura_t* zathura = session->global.data;
 
-  const bool bool_value = *((const bool*)value);
-
-  if (zathura->sync.render_thread != NULL &&
-      zathura_renderer_recolor_hue_enabled(zathura->sync.render_thread) != bool_value) {
-    zathura_renderer_enable_recolor_hue(zathura->sync.render_thread, bool_value);
-    zathura_document_widget_render_all(zathura->ui.document_widget);
+  if (zathura->ui.document_widget) {
+    zathura_document_widget_set_recolor_hue(zathura->ui.document_widget, *(const bool*)value);
   }
 }
 
@@ -574,12 +460,8 @@ void cb_setting_recolor_keep_reverse_video_change(girara_session_t* session, con
   g_return_if_fail(name != NULL);
   zathura_t* zathura = session->global.data;
 
-  const bool bool_value = *((const bool*)value);
-
-  if (zathura->sync.render_thread != NULL &&
-      zathura_renderer_recolor_reverse_video_enabled(zathura->sync.render_thread) != bool_value) {
-    zathura_renderer_enable_recolor_reverse_video(zathura->sync.render_thread, bool_value);
-    zathura_document_widget_render_all(zathura->ui.document_widget);
+  if (zathura->ui.document_widget) {
+    zathura_document_widget_set_recolor_reverse_video(zathura->ui.document_widget, *(const bool*)value);
   }
 }
 
@@ -602,7 +484,7 @@ bool cb_unknown_command(girara_session_t* session, const char* input) {
   }
 
   zathura_jumplist_add(zathura);
-  page_set(zathura, index);
+  page_set(zathura, index, -1, -1, false);
   zathura_jumplist_add(zathura);
 
   return true;
@@ -619,27 +501,7 @@ void cb_page_widget_text_selected(ZathuraPageWidget* page, const char* text, voi
     return;
   }
 
-  GdkClipboard* selection = get_selection(zathura);
-  if (selection == NULL) {
-    return;
-  }
-
-  /* copy to clipboard */
-  gdk_clipboard_set_text(selection, text);
-
-  bool notification = true;
-  girara_setting_get(zathura->ui.session, "selection-notification", &notification);
-
-  if (notification == true) {
-    g_autofree char* target = NULL;
-    girara_setting_get(zathura->ui.session, "selection-clipboard", &target);
-
-    g_autofree char* stripped_text = g_strdelimit(g_strdup(text), "\n\t\r\n", ' ');
-    g_autofree char* escaped_text =
-        g_markup_printf_escaped(_("Copied selected text to selection %s: %s"), target, stripped_text);
-
-    girara_notify(zathura->ui.session, GIRARA_INFO, "%s", escaped_text);
-  }
+  copy_text_to_selection(zathura, text);
 }
 
 void cb_page_widget_image_selected(ZathuraPageWidget* page, GdkTexture* texture, void* data) {
@@ -647,36 +509,214 @@ void cb_page_widget_image_selected(ZathuraPageWidget* page, GdkTexture* texture,
   g_return_if_fail(texture != NULL);
   g_return_if_fail(data != NULL);
 
-  zathura_t* zathura      = data;
-  GdkClipboard* selection = get_selection(zathura);
-  if (selection == NULL) {
-    return;
+  zathura_t* zathura = data;
+  copy_image_to_selection(zathura, texture);
+}
+
+/* time in ms the pointer has to stop on a link before its target is rendered */
+#define LINK_PREVIEW_DELAY 150
+
+static void cb_link_preview_draw(GtkDrawingArea* UNUSED(area), cairo_t* cairo, int UNUSED(width), int UNUSED(height),
+                                 gpointer data) {
+  cairo_set_source_surface(cairo, data, 0, 0);
+  cairo_paint(cairo);
+}
+
+/* copy a strip of the link's target page at the current zoom, starting just above the target position */
+static GtkWidget* link_preview_new(zathura_t* zathura, zathura_link_t* link) {
+  const zathura_link_target_t target = zathura_link_get_target(link);
+  zathura_document_t* document       = zathura_get_document(zathura);
+  ZathuraDocumentWidget* widget      = zathura->ui.document_widget;
+  ZathuraRenderer* renderer          = zathura_document_widget_get_renderer(widget);
+  if (document == NULL || renderer == NULL || target.destination_type == ZATHURA_LINK_DESTINATION_UNKNOWN ||
+      target.page_number >= zathura_document_get_number_of_pages(document)) {
+    return NULL;
   }
 
-  gdk_clipboard_set(selection, GDK_TYPE_TEXTURE, texture);
+  /* the scale the page widget renders the target page at */
+  zathura_page_t* page           = zathura_document_get_page(document, target.page_number);
+  ZathuraPageWidget* page_widget = zathura_document_widget_get_page(widget, target.page_number);
+  const double scale =
+      page_widget != NULL ? zathura_page_widget_get_scale(page_widget) : zathura_document_widget_get_scale(widget);
+  unsigned int page_width  = 0;
+  unsigned int page_height = 0;
+  page_calc_size(page, scale, 0, &page_height, &page_width);
+  if (page_width == 0) {
+    return NULL;
+  }
 
-  bool notification = true;
-  girara_setting_get(zathura->ui.session, "selection-notification", &notification);
+  /* the preview is at most 80% of the window wide and half of it high */
+  GtkWidget* window    = zathura->ui.session->gtk.window;
+  const int max_width  = gtk_widget_get_width(window) * 0.8;
+  const int max_height = gtk_widget_get_height(window) / 2;
 
-  if (notification == true) {
-    g_autofree char* target = NULL;
-    girara_setting_get(zathura->ui.session, "selection-clipboard", &target);
+  /* show the whole page width, rendered smaller than the current zoom if it does not fit the window */
+  double render_scale = scale;
+  if (page_width > (unsigned int)max_width) {
+    /* page_calc_size() paints at the larger of the rounded width and height ratios. A whole-pixel height keeps
+       the width ratio the larger one, so the right edge of the page is not cut off. */
+    const double height = zathura_page_get_height(page);
+    render_scale        = floor(height * scale * max_width / page_width) / height;
+  }
+  if (render_scale <= 0) {
+    return NULL;
+  }
+  cairo_surface_t* rendered =
+      zathura_renderer_render_page(renderer, page, render_scale, zathura_document_widget_get_device_scale(widget));
+  if (rendered == NULL) {
+    return NULL;
+  }
 
-    g_autofree char* escaped_text = g_markup_printf_escaped(_("Copied selected image to selection %s"), target);
+  /* crop only vertically, in device pixels of the rendered page so that the copy is 1:1 */
+  double scale_x = 1;
+  double scale_y = 1;
+  cairo_surface_get_device_scale(rendered, &scale_x, &scale_y);
+  const int surface_width  = cairo_image_surface_get_width(rendered);
+  const int surface_height = cairo_image_surface_get_height(rendered);
+  const int strip_height   = MIN(surface_height, round(max_height * scale_y));
+  /* the renderer paints at the scale page_calc_size() derives from the requested one */
+  const double paint_scale = page_calc_size(page, render_scale, 0, &page_height, &page_width);
+  const double target_top  = target.top * paint_scale * scale_y;
+  const int top = target.top >= 0 ? round(CLAMP(target_top - strip_height / 10, 0, surface_height - strip_height)) : 0;
 
-    girara_notify(zathura->ui.session, GIRARA_INFO, "%s", escaped_text);
+  cairo_surface_t* strip = NULL;
+  if (surface_width > 0 && strip_height > 0) {
+    strip = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, surface_width, strip_height);
+    cairo_surface_set_device_scale(strip, scale_x, scale_y);
+    cairo_t* cairo = cairo_create(strip);
+    cairo_set_source_surface(cairo, rendered, 0, -top / scale_y);
+    cairo_paint(cairo);
+    cairo_destroy(cairo);
+  }
+  cairo_surface_destroy(rendered);
+
+  if (strip == NULL || cairo_surface_status(strip) != CAIRO_STATUS_SUCCESS) {
+    cairo_surface_destroy(strip);
+    return NULL;
+  }
+
+  GtkWidget* area = gtk_drawing_area_new();
+  gtk_drawing_area_set_content_width(GTK_DRAWING_AREA(area), ceil(surface_width / scale_x));
+  gtk_drawing_area_set_content_height(GTK_DRAWING_AREA(area), ceil(strip_height / scale_y));
+  gtk_drawing_area_set_draw_func(GTK_DRAWING_AREA(area), cb_link_preview_draw, strip,
+                                 (GDestroyNotify)cairo_surface_destroy);
+  return g_object_ref_sink(area);
+}
+
+static bool link_preview_enabled(zathura_t* zathura) {
+  bool link_preview = true;
+  girara_setting_get(zathura->ui.session, "link-preview", &link_preview);
+  return link_preview;
+}
+
+static gboolean cb_link_preview_timeout(gpointer data) {
+  zathura_t* zathura               = data;
+  zathura->link_preview.timeout_id = 0;
+  if (link_preview_enabled(zathura) == false) {
+    return G_SOURCE_REMOVE;
+  }
+
+  zathura->link_preview.widget = link_preview_new(zathura, zathura->link_preview.link);
+  if (zathura->link_preview.widget != NULL) {
+    gtk_widget_trigger_tooltip_query(GTK_WIDGET(zathura->link_preview.page));
+  }
+
+  return G_SOURCE_REMOVE;
+}
+
+/* (re)start rendering the preview once the pointer has rested on the link */
+static void link_preview_schedule(zathura_t* zathura) {
+  g_clear_object(&zathura->link_preview.widget);
+  g_clear_handle_id(&zathura->link_preview.timeout_id, g_source_remove);
+  if (zathura_link_get_type(zathura->link_preview.link) == ZATHURA_LINK_GOTO_DEST) {
+    zathura->link_preview.timeout_id = g_timeout_add(LINK_PREVIEW_DELAY, cb_link_preview_timeout, zathura);
   }
 }
 
-void cb_page_widget_link(ZathuraPageWidget* page, void* data) {
+void cb_page_widget_enter_link(ZathuraPageWidget* page, zathura_link_t* link, void* data) {
   g_return_if_fail(page != NULL);
+  g_return_if_fail(link != NULL);
+  g_return_if_fail(data != NULL);
 
-  bool enter = (bool)data;
+  zathura_t* zathura = data;
+  gtk_widget_set_cursor_from_name(GTK_WIDGET(page), "pointer");
 
-  GdkCursor* cursor = gdk_cursor_new_from_name(enter == true ? "pointer" : "default", NULL);
-  gtk_widget_set_cursor(GTK_WIDGET(page), cursor);
-  if (cursor != NULL) {
-    g_object_unref(cursor);
+  if (link_preview_enabled(zathura) == false) {
+    return;
+  }
+
+  zathura->link_preview.page = page;
+  zathura->link_preview.link = link;
+  link_preview_schedule(zathura);
+}
+
+void cb_page_widget_rendered(ZathuraPageWidget* page, void* data) {
+  zathura_t* zathura = data;
+
+  zathura_link_t* link = zathura->link_preview.link;
+  if (link == NULL) {
+    return;
+  }
+
+  /* zoom, recolor or rotation changes re-render the page, so the preview is outdated as well. GTK hides the
+   * tooltip on the key press that caused it, so show the new preview without waiting for the pointer to move. */
+  const bool hovered_page = zathura->link_preview.page == page;
+  /* the target cannot be rendered while it is queued in the background renderer, so retry once it is done. The
+   * page still counts as queued while "rendered" is emitted, so the retry has to go through the delay. */
+  const bool target_page =
+      zathura->link_preview.widget == NULL && zathura->link_preview.timeout_id == 0 &&
+      zathura_link_get_type(link) == ZATHURA_LINK_GOTO_DEST &&
+      zathura_page_get_index(zathura_page_widget_get_page(page)) == zathura_link_get_target(link).page_number;
+  if (hovered_page == true || target_page == true) {
+    link_preview_schedule(zathura);
+  }
+}
+
+void cb_page_widget_leave_link(ZathuraPageWidget* page, void* data) {
+  g_return_if_fail(page != NULL);
+  g_return_if_fail(data != NULL);
+
+  zathura_t* zathura = data;
+  gtk_widget_set_cursor_from_name(GTK_WIDGET(page), "default");
+
+  if (zathura->link_preview.page == page) {
+    zathura->link_preview.page = NULL;
+    zathura->link_preview.link = NULL;
+    g_clear_object(&zathura->link_preview.widget);
+    g_clear_handle_id(&zathura->link_preview.timeout_id, g_source_remove);
+  }
+}
+
+gboolean cb_page_widget_query_tooltip(GtkWidget* widget, int x, int y, gboolean UNUSED(keyboard_mode),
+                                      GtkTooltip* tooltip, void* data) {
+  zathura_t* zathura   = data;
+  zathura_link_t* link = zathura->link_preview.link;
+  if (link == NULL || GTK_WIDGET(zathura->link_preview.page) != widget || link_preview_enabled(zathura) == false) {
+    return FALSE;
+  }
+
+  const zathura_rectangle_t rect =
+      zathura_page_widget_recalc_rectangle(zathura->link_preview.page, zathura_link_get_position(link));
+  if (x < rect.x1 || x > rect.x2 || y < rect.y1 || y > rect.y2) {
+    /* a zoom moved the link away from the pointer */
+    return FALSE;
+  }
+  const GdkRectangle area = {rect.x1, rect.y1, rect.x2 - rect.x1, rect.y2 - rect.y1};
+  gtk_tooltip_set_tip_area(tooltip, &area);
+
+  switch (zathura_link_get_type(link)) {
+  case ZATHURA_LINK_GOTO_DEST:
+    if (zathura->link_preview.widget == NULL) {
+      return FALSE;
+    }
+    gtk_tooltip_set_custom(tooltip, zathura->link_preview.widget);
+    return TRUE;
+  case ZATHURA_LINK_GOTO_REMOTE:
+  case ZATHURA_LINK_URI:
+    gtk_tooltip_set_text(tooltip, zathura_link_get_target(link).value);
+    return TRUE;
+  default:
+    return FALSE;
   }
 }
 
@@ -690,7 +730,7 @@ void cb_page_widget_scaled_button_release(ZathuraPageWidget* page_widget, scaled
   }
 
   /* set page number (but don't scroll there. it was clicked on, so it's visible) */
-  zathura_document_set_current_page_number(zathura_get_document(zathura), zathura_page_get_index(page));
+  zathura_document_widget_set_current_page_number(zathura->ui.document_widget, zathura_page_get_index(page));
   refresh_view(zathura);
 
   if (event->state & zathura->global.synctex_edit_modmask) {
@@ -720,7 +760,7 @@ void cb_gesture_zoom_begin(GtkGesture* UNUSED(self), GdkEventSequence* UNUSED(se
   if (zathura_has_document(zathura) == false) {
     return;
   }
-  zathura->gesture.initial_zoom = zathura_document_get_zoom(zathura_get_document(zathura));
+  zathura->gesture.initial_zoom = zathura_document_widget_get_zoom(zathura->ui.document_widget);
 }
 
 void cb_gesture_zoom_scale_changed(GtkGestureZoom* UNUSED(self), gdouble scale, void* data) {

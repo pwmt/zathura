@@ -10,6 +10,7 @@
 #ifdef WITH_SYNCTEX
 #include <synctex/synctex_parser.h>
 #endif
+
 #include "macros.h"
 #include "types.h"
 #include "jumplist.h"
@@ -74,6 +75,25 @@ enum {
   ZOOM_SMOOTH,
   SMOOTH_UP,
   SMOOTH_DOWN,
+  WORD_FORWARD,
+  WORD_BACKWARD,
+  WORD_END,
+  BIGWORD_FORWARD,
+  BIGWORD_BACKWARD,
+  BIGWORD_END,
+  LINE_START,
+  LINE_FIRST_NONBLANK,
+  LINE_END,
+  CHARWISE,
+  LINEWISE,
+  FIND_FORWARD,
+  FIND_BACKWARD,
+  TILL_FORWARD,
+  TILL_BACKWARD,
+  WORD_INNER,
+  WORD_AROUND,
+  BIGWORD_INNER,
+  BIGWORD_AROUND,
 };
 
 /* unspecified page number */
@@ -114,6 +134,7 @@ struct zathura_s {
       GdkRGBA signature_success;      /**> Color for highlighing valid signatures */
       GdkRGBA signature_warning;      /**> Color for highlighing  signatures with warnings */
       GdkRGBA signature_error;        /**> Color for highlighing invalid signatures */
+      GdkRGBA visual_caret_color;     /**< Color of the caret in visual mode */
     } colors;
 
     GtkWidget* view;                            /**< Scrolled Window */
@@ -123,8 +144,9 @@ struct zathura_s {
   } ui;
 
   struct {
-    ZathuraRenderer* render_thread; /**< The thread responsible for rendering the pages */
-    bool initial_render_held;       /**< holds the focused page first render until the view is painted */
+    struct document_replacement_s* replacement; /**< Detached view waiting for its focused page */
+    guint reload_search_source;                 /**< Search refresh queued after installing a replacement */
+    bool initial_render_held;                   /**< holds the focused page first render until the view is painted */
     bool scale_settled;       /**< set when the device scale settled so the viewport allocation renders the page */
     bool view_painted;        /**< set after the first frame so a display that never changes scale renders next frame */
     bool initial_render_done; /**< set once the first render has happened so later opens do not hold */
@@ -169,7 +191,20 @@ struct zathura_s {
     girara_mode_t index;        /**< Index mode */
     girara_mode_t insert;       /**< Insert mode */
     girara_mode_t presentation; /**< Presentation mode */
+    girara_mode_t visual;       /**< Visual mode */
   } modes;
+
+  struct zathura_visual_s* visual;             /**< Keyboard selection, NULL outside of visual mode */
+  struct zathura_visual_last_s* visual_last;   /**< Last keyboard selection, for gv */
+  struct zathura_visual_mouse_s* visual_mouse; /**< Mouse selection over several pages */
+  struct zathura_visual_flash_s* visual_flash; /**< Flash of text that was just copied */
+
+  struct {
+    ZathuraPageWidget* page; /**< Page widget of the hovered link */
+    zathura_link_t* link;    /**< Hovered link, NULL if none */
+    GtkWidget* widget;       /**< Preview of the link's target, once rendered */
+    guint timeout_id;        /**< Pending render of the preview */
+  } link_preview;
 
   struct {
     girara_list_t* bookmarks; /**< bookmarks */
@@ -190,11 +225,9 @@ struct zathura_s {
     gchar* file;
   } stdin_support;
 
-  zathura_document_t* document;                       /**< The current document */
-  zathura_document_t* predecessor_document;           /**< The document from before a reload */
-  ZathuraDocumentWidget* predecessor_document_widget; /**< The document widget from before a reload */
-  zathura_database_t* database;                       /**< The database */
-  ZathuraDbus* dbus;                                  /**< D-Bus service */
+  zathura_document_t* document; /**< The current document */
+  zathura_database_t* database; /**< The database */
+  ZathuraDbus* dbus;            /**< D-Bus service */
 
   /**
    * File monitor
@@ -218,8 +251,8 @@ struct zathura_s {
    */
   struct {
     struct {
-      int x;
-      int y;
+      double x;
+      double y;
     } mouse;
     struct {
       unsigned int pages;
@@ -334,9 +367,9 @@ void zathura_update_view_ppi(zathura_t* zathura);
  * @param path The path to the file
  * @param password The password of the file
  * @param page_number Open given page number
- * @param file_info Open given page number
+ * @param file_info Borrowed saved state, or NULL. When provided, an active document can be replaced.
  *
- * @return If no error occurred true, otherwise false, is returned.
+ * @return true if opened or a background replacement was accepted; false on immediate failure.
  */
 bool document_open(zathura_t* zathura, const char* path, const char* uri, const char* password, int page_number,
                    zathura_fileinfo_t* file_info);
@@ -397,23 +430,6 @@ bool document_save(zathura_t* zathura, const char* path, bool overwrite);
 zathura_fileinfo_t zathura_get_fileinfo(zathura_t* zathura);
 
 /**
- * Get fileinfo of the predecessor document (zoom, current page, etc).
- *
- * @param zathura The zathura session
- *
- * @return file_info (caller needs to g_free(file_info.first_page_column_list))
- */
-zathura_fileinfo_t zathura_get_prefileinfo(zathura_t* zathura);
-
-/**
- * Frees the "predecessor" buffers used for smooth-reload
- *
- * @param zathura The zathura session
- * @return If no error occurred true, otherwise false, is returned.
- */
-bool document_predecessor_free(zathura_t* zathura);
-
-/**
  * Closes the current opened document
  *
  * @param zathura The zathura session
@@ -423,13 +439,16 @@ bool document_predecessor_free(zathura_t* zathura);
 bool document_close(zathura_t* zathura, bool keep_monitor);
 
 /**
- * Opens the page with the given number
+ * Opens the page with the given number and adjust position if set
  *
  * @param zathura The zathura session
  * @param page_id The id of the page that should be set
+ * @param position_x Horizontal position passed to position_set; negative means automatic
+ * @param position_y Vertical position passed to position_set; negative means automatic
+ * @param page_relative Whether positions are relative to the rendered page or the document.
  * @return If no error occurred true, otherwise false, is returned.
  */
-bool page_set(zathura_t* zathura, unsigned int page_id);
+bool page_set(zathura_t* zathura, unsigned int page_id, double position_x, double position_y, bool page_relative);
 
 /**
  * Moves to the given position
@@ -447,13 +466,6 @@ bool position_set(zathura_t* zathura, double position_x, double position_y);
  * @param zathura Zathura session
  */
 void refresh_view(zathura_t* zathura);
-
-/**
- * Recompute the scale according to settings
- *
- * @param zathura Zathura session
- */
-bool adjust_view(zathura_t* zathura);
 
 /**
  * Updates the page number in the statusbar. Note that 1 will be added to the

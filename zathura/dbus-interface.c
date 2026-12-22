@@ -16,6 +16,7 @@
 #include "adjustment.h"
 #include "config.h"
 #include "document.h"
+#include "document-widget.h"
 #include "internal.h"
 #include "links.h"
 #include "macros.h"
@@ -222,7 +223,7 @@ static void handle_goto_page(zathura_t* zathura, GVariant* parameters, GDBusMeth
   if (page >= number_of_pages) {
     ret = false;
   } else {
-    page_set(zathura, page);
+    page_set(zathura, page, -1, -1, false);
   }
 
   GVariant* result = g_variant_new("(b)", ret);
@@ -239,9 +240,27 @@ typedef struct {
 static gboolean synctex_highlight_rects_impl(gpointer ptr) {
   highlights_rect_data_t* data = ptr;
 
-  /* synctex_highlight_rects transfers ownership of each rectangles[i] to the
-   * page widget via g_object_set "search-results"; only free the array. */
-  synctex_highlight_rects(data->zathura, data->page, data->rectangles);
+  zathura_document_t* document       = zathura_get_document(data->zathura);
+  const unsigned int number_of_pages = document != NULL ? zathura_document_get_number_of_pages(document) : 0;
+
+  /* a reload can change the page count since the call */
+  if (data->page >= number_of_pages) {
+    for (unsigned int i = 0; i != data->number_of_pages; ++i) {
+      girara_list_free(data->rectangles[i]);
+    }
+  } else {
+    for (unsigned int i = number_of_pages; i < data->number_of_pages; ++i) {
+      girara_list_free(data->rectangles[i]);
+    }
+    data->rectangles = g_renew(girara_list_t*, data->rectangles, number_of_pages);
+    for (unsigned int i = data->number_of_pages; i < number_of_pages; ++i) {
+      data->rectangles[i] = NULL;
+    }
+
+    /* synctex_highlight_rects transfers ownership of each rectangles[i] to the
+     * page widget via g_object_set "search-results"; only free the array. */
+    synctex_highlight_rects(data->zathura, data->page, data->rectangles);
+  }
 
   g_free(data->rectangles);
   g_free(data);
@@ -470,7 +489,7 @@ static void handle_method_call(GDBusConnection* UNUSED(connection), const gchar*
 }
 
 static void json_document_info_add_node(JsonBuilder* builder, girara_tree_node_t* index) {
-  girara_list_t* list = girara_node_get_children(index);
+  g_autoptr(girara_list_t) list = girara_node_get_children(index);
   for (size_t idx = 0; idx != girara_list_size(list); ++idx) {
     girara_tree_node_t* node               = girara_list_nth(list, idx);
     zathura_index_element_t* index_element = girara_node_get_data(node);
@@ -606,7 +625,7 @@ static GVariant* handle_get_property(GDBusConnection* UNUSED(connection), const 
   if (g_strcmp0(property_name, "filename") == 0) {
     return g_variant_new_string(zathura_document_get_path(document));
   } else if (g_strcmp0(property_name, "pagenumber") == 0) {
-    return g_variant_new_uint32(zathura_document_get_current_page_number(document));
+    return g_variant_new_uint32(zathura_document_widget_get_current_page_number(priv->zathura->ui.document_widget));
   } else if (g_strcmp0(property_name, "numberofpages") == 0) {
     return g_variant_new_uint32(zathura_document_get_number_of_pages(document));
   } else if (g_strcmp0(property_name, "documentinfo") == 0) {

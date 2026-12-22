@@ -1,37 +1,42 @@
+# SPDX-License-Identifier: Zlib
+
 # Complete custom suffix based on libraries installed
 function __fish_complete_zathura
-    for plugin in @PLUGINDIR@/*.so
-        switch (basename $plugin)
-            case libpdf-poppler.so
-                __fish_complete_suffix .pdf
-            case libpdf-mupdf.so
-                __fish_complete_suffix .pdf
-                __fish_complete_suffix .epub
-                __fish_complete_suffix .oxps
-            case libps.so
-                __fish_complete_suffix .ps
-                __fish_complete_suffix .eps
-                __fish_complete_suffix .epsi
-                __fish_complete_suffix .epsf
-            case libdjvu.so
-                __fish_complete_suffix .djvu
-                __fish_complete_suffix .djv
-            case libcb.so
-                __fish_complete_suffix .cb7
-                __fish_complete_suffix .cbr
-                __fish_complete_suffix .cbz
-                __fish_complete_suffix .cbt
-                __fish_complete_suffix .rar
-                __fish_complete_suffix .zip
-                __fish_complete_suffix .7z
-                __fish_complete_suffix .tar
+    set -l plugin_dirs (string split : -- $ZATHURA_PLUGINS_PATH) '@PLUGINDIR@'
+    for plugin_dir in $plugin_dirs
+        test -n "$plugin_dir"; or continue
+        for plugin in "$plugin_dir"/*.so
+            switch (basename $plugin)
+                case libpdf-poppler.so
+                    __fish_complete_suffix .pdf
+                case libpdf-mupdf.so
+                    __fish_complete_suffix .pdf
+                    __fish_complete_suffix .epub
+                    __fish_complete_suffix .oxps
+                case libps.so
+                    __fish_complete_suffix .ps
+                    __fish_complete_suffix .eps
+                    __fish_complete_suffix .epsi
+                    __fish_complete_suffix .epsf
+                case libdjvu.so
+                    __fish_complete_suffix .djvu
+                    __fish_complete_suffix .djv
+                case libcb.so
+                    __fish_complete_suffix .cb7
+                    __fish_complete_suffix .cbr
+                    __fish_complete_suffix .cbz
+                    __fish_complete_suffix .cbt
+                    __fish_complete_suffix .rar
+                    __fish_complete_suffix .zip
+                    __fish_complete_suffix .7z
+                    __fish_complete_suffix .tar
+            end
         end
     end
 end
 
 complete -c zathura -kxa '(__fish_complete_zathura)'
 
-complete -c zathura -s e -l reparent -d 'Reparents to window specified by xid'
 complete -c zathura -s c -l config-dir -d 'Path to config directory' \
          -x -a '(__fish_complete_directories (commandline -ct) "Config directory")'
 complete -c zathura -s d -l data-dir -d 'Path to data directory' \
@@ -48,5 +53,7 @@ complete -c zathura -l synctex-forward -d 'Move to given synctex position' -x
 complete -c zathura -l synctex-pid -d 'Highlight position in given process' -x -a '(__fish_complete_pids)'
 complete -c zathura -l mode -d 'Start in a non-default mode' -x -a 'presentation fullscreen'
 complete -c zathura -l fork -d 'Fork into the background'
+complete -c zathura -s b -l bookmark -d 'Bookmark to go to' -x
+complete -c zathura -s f -l find -d 'Search for the given string' -x
 complete -c zathura -s h -l help -d 'Show help options'
 complete -c zathura -s v -l version -d 'Print version information'

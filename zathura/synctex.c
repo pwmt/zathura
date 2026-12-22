@@ -11,6 +11,7 @@
 
 #include "zathura.h"
 #include "page.h"
+#include "page-widget.h"
 #include "document.h"
 #include "document-widget.h"
 #include "utils.h"
@@ -62,7 +63,14 @@ bool synctex_get_input_line_column(zathura_t* zathura, const char* filename, uns
     synctex_node_p node = synctex_scanner_next_result(scanner);
     if (node) {
       if (input_file) {
-        *input_file = g_strdup(synctex_scanner_get_name(scanner, synctex_node_tag(node)));
+        /* an absolute path names the same file the editor would open and cannot be read as an option */
+        const char* name = synctex_scanner_get_name(scanner, synctex_node_tag(node));
+        if (name == NULL || g_path_is_absolute(name) == true) {
+          *input_file = g_strdup(name);
+        } else {
+          g_autofree char* cwd = g_get_current_dir();
+          *input_file          = g_build_filename(cwd, name, NULL);
+        }
       }
       if (line) {
         *line = synctex_node_line(node);
@@ -254,15 +262,18 @@ void synctex_highlight_rects(zathura_t* zathura, unsigned int page, girara_list_
   zathura_document_t* document       = zathura_get_document(zathura);
   const unsigned int number_of_pages = zathura_document_get_number_of_pages(document);
 
-  /* the highlight needs every page widget so do nothing until the preload is done */
-  if (!zathura_document_widget_page_widgets_loaded(zathura->ui.document_widget)) {
-    return;
-  }
-
   zathura_document_widget_hide_links(zathura->ui.document_widget);
   for (unsigned int p = 0; p != number_of_pages; ++p) {
-    GObject* widget = G_OBJECT(zathura_page_get_widget_by_number(zathura, p));
+    /* the background preload may not have created the widget of a page with results yet */
+    ZathuraPageWidget* page_widget = rectangles[p] != NULL && girara_list_size(rectangles[p]) != 0
+                                         ? zathura_document_widget_ensure_page(zathura->ui.document_widget, p)
+                                         : zathura_page_get_widget_by_number(zathura, p);
+    if (page_widget == NULL) {
+      g_clear_pointer(&rectangles[p], girara_list_free);
+      continue;
+    }
 
+    GObject* widget = G_OBJECT(page_widget);
     g_object_set(widget, "search-results", rectangles[p], NULL);
     if (p == page) {
       g_object_set(widget, "search-current", 0, NULL);
@@ -274,7 +285,7 @@ void synctex_highlight_rects(zathura_t* zathura, unsigned int page, girara_list_
   girara_list_t* rect_list = rectangles[page];
   if (!rect_list || !girara_list_size(rect_list)) {
     girara_debug("No rectangles for the given page. Jumping to page %u.", page);
-    page_set(zathura, page);
+    page_set(zathura, page, -1, -1, false);
     return;
   }
 
@@ -284,7 +295,7 @@ void synctex_highlight_rects(zathura_t* zathura, unsigned int page, girara_list_
   /* compute the position of the center of the page */
   double pos_x = 0;
   double pos_y = 0;
-  page_number_to_position(zathura, page, 0.5, 0.5, &pos_x, &pos_y);
+  page_number_to_position(zathura->ui.document_widget, page, 0.5, 0.5, &pos_x, &pos_y);
 
   /* correction to center the current result                          */
   /* NOTE: rectangle is in viewport units, already scaled and rotated */
@@ -303,11 +314,12 @@ void synctex_highlight_rects(zathura_t* zathura, unsigned int page, girara_list_
   zathura_rectangle_t* rect = girara_list_nth(rect_list, 0);
   if (!rect) {
     girara_debug("List of rectangles is broken. Jumping to page %u.", page);
-    page_set(zathura, page);
+    page_set(zathura, page, -1, -1, false);
     return;
   }
 
-  zathura_rectangle_t rectangle = recalc_rectangle(doc_page, *rect);
+  zathura_rectangle_t rectangle = zathura_page_widget_recalc_rectangle(
+      zathura_document_widget_ensure_page(zathura->ui.document_widget, zathura_page_get_index(doc_page)), *rect);
 
   /* compute the center of the rectangle, which will be aligned to the center
      of the viewport */
@@ -350,7 +362,8 @@ bool synctex_view(zathura_t* zathura, const char* input_file, unsigned int line,
   g_autoptr(girara_list_t) rectangles      = synctex_rectangles_from_position(
       zathura, zathura_document_get_path(document), input_file, line, column, &page, &secondary_rects);
 
-  if (!rectangles) {
+  /* keep the view and the search results when no record matches */
+  if (!rectangles || girara_list_size(rectangles) == 0) {
     return false;
   }
 

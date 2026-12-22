@@ -12,8 +12,13 @@
 typedef struct zathura_password_dialog_info_s {
   char* path;         /**< Path to the file */
   char* uri;          /**< URI to the file */
+  int page_number;    /**< Page to open */
   zathura_t* zathura; /**< Zathura session */
 } zathura_password_dialog_info_t;
+
+void zathura_password_dialog_info_free(zathura_password_dialog_info_t* dialog);
+
+G_DEFINE_AUTOPTR_CLEANUP_FUNC(zathura_password_dialog_info_t, zathura_password_dialog_info_free)
 
 struct zathura_document_information_entry_s {
   zathura_document_information_type_t type; /**< Type of the information */

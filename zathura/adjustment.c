@@ -6,19 +6,17 @@
 
 #include "document-widget.h"
 #include "page.h"
+#include "page-widget.h"
 #include "zathura.h"
 
-double page_calc_height_width(zathura_document_t* document, zathura_page_t* page, unsigned int* page_height,
-                              unsigned int* page_width, bool rotate) {
-  g_return_val_if_fail(document != NULL && page_height != NULL && page_width != NULL, 0.0);
+double page_calc_size(zathura_page_t* page, double scale, unsigned int rotation, unsigned int* page_height,
+                      unsigned int* page_width) {
+  g_return_val_if_fail(page != NULL && page_height != NULL && page_width != NULL, 0.0);
 
-  const double zoom   = zathura_page_get_zoom(page);
   const double height = zathura_page_get_height(page);
   const double width  = zathura_page_get_width(page);
 
-  double scale = zoom * zathura_document_get_scale(document);
-
-  if (rotate == true && (zathura_document_get_rotation(document) + zathura_page_get_rotation(page)) % 180 != 0) {
+  if (rotation % 180 != 0) {
     *page_width  = round(height * scale);
     *page_height = round(width * scale);
     scale        = MAX(*page_width / height, *page_height / width);
@@ -31,23 +29,23 @@ double page_calc_height_width(zathura_document_t* document, zathura_page_t* page
   return scale;
 }
 
-void page_calc_position(zathura_document_t* document, double x, double y, double* xn, double* yn) {
-  g_return_if_fail(document != NULL && xn != NULL && yn != NULL);
+double page_calc_height_width(ZathuraDocumentWidget* widget, zathura_page_t* page, unsigned int* page_height,
+                              unsigned int* page_width, bool rotate) {
+  g_return_val_if_fail(widget != NULL && page != NULL, 0.0);
 
-  const unsigned int rot = zathura_document_get_rotation(document);
-  if (rot == 90) {
-    *xn = 1 - y;
-    *yn = x;
-  } else if (rot == 180) {
-    *xn = 1 - x;
-    *yn = 1 - y;
-  } else if (rot == 270) {
-    *xn = y;
-    *yn = 1 - x;
-  } else {
-    *xn = x;
-    *yn = y;
+  ZathuraPageWidget* page_widget = zathura_document_widget_get_page(widget, zathura_page_get_index(page));
+
+  double scale          = zathura_document_widget_get_scale(widget);
+  unsigned int rotation = rotate ? zathura_document_widget_get_rotation(widget) : 0;
+
+  if (page_widget) {
+    scale *= zathura_page_widget_get_zoom(page_widget);
+    if (rotate) {
+      rotation = (rotation + zathura_page_widget_get_rotation(page_widget)) % 360;
+    }
   }
+
+  return page_calc_size(page, scale, rotation, page_height, page_width);
 }
 
 unsigned int position_to_page_number(zathura_t* zathura, double pos_x, double pos_y) {
@@ -97,26 +95,38 @@ unsigned int position_to_page_number(zathura_t* zathura, double pos_x, double po
   }
 }
 
-void page_number_to_position(zathura_t* zathura, unsigned int page_number, double xalign, double yalign, double* pos_x,
-                             double* pos_y) {
-  g_return_if_fail(zathura != NULL);
-  g_return_if_fail(zathura_has_document(zathura));
+void page_number_to_position(ZathuraDocumentWidget* widget, unsigned int page_number, double xalign, double yalign,
+                             double* pos_x, double* pos_y) {
+  g_return_if_fail(widget != NULL);
+  g_return_if_fail(zathura_document_widget_get_document(widget) != NULL);
 
   /* sizes of page cell, viewport and document */
   unsigned int cell_height = 0, cell_width = 0;
-  zathura_document_widget_get_cell_size(zathura->ui.document_widget, page_number, &cell_height, &cell_width);
+  zathura_document_widget_get_cell_size(widget, page_number, &cell_height, &cell_width);
 
   unsigned int cell_pos_x = 0, cell_pos_y = 0;
-  zathura_document_widget_get_cell_pos(zathura->ui.document_widget, page_number, &cell_pos_x, &cell_pos_y);
+  zathura_document_widget_get_cell_pos(widget, page_number, &cell_pos_x, &cell_pos_y);
 
   unsigned int view_height = 0, view_width = 0;
-  zathura_document_widget_get_viewport_size(zathura->ui.document_widget, &view_height, &view_width);
+  zathura_document_widget_get_viewport_size(widget, &view_height, &view_width);
 
   unsigned int doc_height = 0, doc_width = 0;
-  zathura_document_widget_get_document_size(zathura->ui.document_widget, &doc_height, &doc_width);
+  zathura_document_widget_get_document_size(widget, &doc_height, &doc_width);
+
+  int mode = DOCUMENT_WIDGET_GRID;
+  g_object_get(widget, "layout-mode", &mode, NULL);
+  if (mode == DOCUMENT_WIDGET_SINGLE) {
+    zathura_document_t* document = zathura_document_widget_get_document(widget);
+    page_calc_height_width(widget, zathura_document_get_page(document, page_number), &doc_height, &doc_width, true);
+    cell_height = doc_height;
+    cell_width  = doc_width;
+    cell_pos_x  = 0;
+    cell_pos_y  = 0;
+  }
 
   /* compute the shift to align to the viewport. If the page fits to viewport, just center it. */
-  double shift_x = 0.5, shift_y = 0.5;
+  double shift_x = 0.5;
+  double shift_y = 0.5;
   if (cell_width > view_width) {
     shift_x = 0.5 + (xalign - 0.5) * ((double)cell_width - (double)view_width) / (double)cell_width;
   }
@@ -126,8 +136,12 @@ void page_number_to_position(zathura_t* zathura, unsigned int page_number, doubl
   }
 
   /* compute the position */
-  *pos_x = ((double)cell_pos_x + shift_x * cell_width) / (double)doc_width;
-  *pos_y = ((double)cell_pos_y + shift_y * cell_height) / (double)doc_height;
+  if (pos_x) {
+    *pos_x = ((double)cell_pos_x + shift_x * cell_width) / (double)doc_width;
+  }
+  if (pos_y) {
+    *pos_y = ((double)cell_pos_y + shift_y * cell_height) / (double)doc_height;
+  }
 }
 
 gdouble zathura_adjustment_get_ratio(GtkAdjustment* adjustment) {

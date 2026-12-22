@@ -40,6 +40,21 @@ enum {
 zathura_database_t* zathura_sqldatabase_new(const char* path) {
   g_return_val_if_fail(path != NULL && strlen(path) != 0, NULL);
 
+#ifndef SQLITE_OMIT_COMPILEOPTION_DIAGS
+  if (sqlite3_compileoption_used("SQLITE_OMIT_AUTOINCREMENT") == 1) {
+    girara_error("sqlite3 built without support for AUTOINCREMENT; cannot create database schemes");
+    return NULL;
+  }
+  if (sqlite3_compileoption_used("SQLITE_OMIT_ALTERTABLE") == 1) {
+    girara_error("sqlite3 built without support for ALTER; cannot handle database updates");
+    return NULL;
+  }
+  if (sqlite3_compileoption_used("SQLITE_OMIT_SCHEMA_VERSION_PRAGMAS") == 1) {
+    girara_error("sqlite3 built without support for user_version; cannot handle database updates");
+    return NULL;
+  }
+#endif
+
   zathura_database_t* db          = g_object_new(ZATHURA_TYPE_SQLDATABASE, "path", path, NULL);
   ZathuraSQLDatabasePrivate* priv = zathura_sqldatabase_get_instance_private(ZATHURA_SQLDATABASE(db));
   if (priv->session == NULL) {
@@ -239,7 +254,6 @@ static void sqlite_db_check_layout(sqlite3* session, const int database_version,
   for (size_t s = 0; s < LENGTH(ALL_INIT); ++s) {
     if (sqlite3_exec(session, ALL_INIT[s], NULL, 0, NULL) != SQLITE_OK) {
       girara_error("Failed to initialize database");
-      sqlite3_close(session);
       return;
     }
   }
@@ -248,13 +262,6 @@ static void sqlite_db_check_layout(sqlite3* session, const int database_version,
     sqlite3_exec(session, "PRAGMA user_version = " G_STRINGIFY(DATABASE_VERSION) ";", NULL, 0, NULL);
     return;
   }
-
-#ifndef SQLITE_OMIT_COMPILEOPTION_DIAGS
-  if (sqlite3_compileoption_used("SQLITE_OMIT_ALTERTABLE") == 1) {
-    girara_error("sqlite3 built without support for ALTER, cannot update database");
-    return;
-  }
-#endif
 
   bool all_updates_ok = true;
   if (database_version < 1) {
@@ -479,12 +486,26 @@ static bool sqlite_load_bookmarks(zathura_database_t* db, const char* file, gira
   return true;
 }
 
+/* a failed COMMIT leaves the transaction open, so roll it back */
+static bool sqlite_commit(sqlite3* session) {
+  if (sqlite3_exec(session, "COMMIT;", NULL, 0, NULL) == SQLITE_OK) {
+    return true;
+  }
+
+  sqlite3_exec(session, "ROLLBACK;", NULL, 0, NULL);
+  return false;
+}
+
 static bool sqlite_save_jumplist(zathura_database_t* db, const char* file, girara_list_t* jumplist) {
   g_return_val_if_fail(db != NULL && file != NULL && jumplist != NULL, false);
 
   static const char SQL_INSERT_JUMP[] =
       "INSERT INTO jumplist (file, page, hadj_ratio, vadj_ratio) VALUES (?, ?, ?, ?);";
   static const char SQL_REMOVE_JUMPLIST[] = "DELETE FROM jumplist WHERE file = ?;";
+
+  if (girara_list_size(jumplist) == 0) {
+    return true;
+  }
 
   ZathuraSQLDatabase* sqldb       = ZATHURA_SQLDATABASE(db);
   ZathuraSQLDatabasePrivate* priv = zathura_sqldatabase_get_instance_private(sqldb);
@@ -509,11 +530,6 @@ static bool sqlite_save_jumplist(zathura_database_t* db, const char* file, girar
   if (sqlite3_step(stmt) != SQLITE_DONE) {
     sqlite3_exec(priv->session, "ROLLBACK;", NULL, 0, NULL);
     return false;
-  }
-
-  if (girara_list_size(jumplist) == 0) {
-    sqlite3_exec(priv->session, "COMMIT;", NULL, 0, NULL);
-    return true;
   }
 
   bool status = true;
@@ -543,8 +559,7 @@ static bool sqlite_save_jumplist(zathura_database_t* db, const char* file, girar
     sqlite3_exec(priv->session, "ROLLBACK;", NULL, 0, NULL);
     return false;
   } else {
-    sqlite3_exec(priv->session, "COMMIT;", NULL, 0, NULL);
-    return true;
+    return sqlite_commit(priv->session);
   }
 }
 
@@ -627,8 +642,7 @@ static bool sqlite_save_quickmarks(zathura_database_t* db, const char* file, gir
   }
 
   if (girara_list_size(quickmarks) == 0) {
-    sqlite3_exec(priv->session, "COMMIT;", NULL, 0, NULL);
-    return true;
+    return sqlite_commit(priv->session);
   }
 
   bool status = true;
@@ -658,10 +672,9 @@ static bool sqlite_save_quickmarks(zathura_database_t* db, const char* file, gir
 
   if (status == false) {
     sqlite3_exec(priv->session, "ROLLBACK;", NULL, 0, NULL);
-  } else {
-    sqlite3_exec(priv->session, "COMMIT;", NULL, 0, NULL);
+    return false;
   }
-  return status;
+  return sqlite_commit(priv->session);
 }
 
 static girara_list_t* sqlite_load_quickmarks(zathura_database_t* db, const char* file) {

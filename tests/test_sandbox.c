@@ -46,6 +46,15 @@ static void test_create(void) {
   g_assert_null(zathura_document_open(zathura, "fl", "ur", NULL, NULL));
   g_assert_null(zathura_document_open(zathura, "fl", NULL, "pw", NULL));
 
+  /* draw the window and handle its events under the sandbox */
+  GdkFrameClock* clock = gtk_widget_get_frame_clock(zathura->ui.session->gtk.window);
+  g_assert_nonnull(clock);
+  const gint64 frame = gdk_frame_clock_get_frame_counter(clock);
+  gtk_widget_queue_draw(zathura->ui.session->gtk.window);
+  while (gdk_frame_clock_get_frame_counter(clock) == frame) {
+    g_main_context_iteration(NULL, TRUE);
+  }
+
   zathura_free(zathura);
 }
 

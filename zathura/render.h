@@ -7,7 +7,7 @@
 #include <stdlib.h>
 #include <glib-object.h>
 #include <gdk/gdk.h>
-#include <girara/types.h>
+
 #include "types.h"
 
 typedef struct zathura_renderer_class_s ZathuraRendererClass;
@@ -38,12 +38,18 @@ GType zathura_renderer_get_type(void);
  */
 ZathuraRenderer* zathura_renderer_new(size_t cache_size);
 
-/* Render a page synchronously through the same locked path as the render thread.
- * The caller owns the returned surface and must destroy it. */
-cairo_surface_t* zathura_renderer_render_page(ZathuraRenderer* renderer, zathura_page_t* page);
-
-/* Parses the page with its plugin if needed, taking the render lock internally. */
-bool zathura_renderer_load_page(ZathuraRenderer* renderer, zathura_page_t* page);
+/**
+ * Renders a page synchronously through the same locked path as the render thread.
+ * The caller owns the returned surface and must destroy it.
+ *
+ * @param renderer The renderer
+ * @param page The page to render
+ * @param scale The combined document and page scale in logical pixels per point
+ * @param device_scale The uniform device scale used for rendering to the screen
+ * @return The rendered surface, or NULL on failure or if a render is already pending
+ */
+cairo_surface_t* zathura_renderer_render_page(ZathuraRenderer* renderer, zathura_page_t* page, double scale,
+                                              double device_scale);
 
 /**
  * Return whether recoloring is enabled.
@@ -122,21 +128,6 @@ void zathura_renderer_get_recolor_colors(ZathuraRenderer* renderer, GdkRGBA* lig
 void zathura_renderer_stop(ZathuraRenderer* renderer);
 
 /**
- * Lock the render thread. This is useful if you want to render on your own (e.g
- * for printing).
- *
- * @param renderer renderer object
- */
-void zathura_renderer_lock(ZathuraRenderer* renderer);
-
-/**
- * Unlock the render thread.
- *
- * @param renderer renderer object.
- */
-void zathura_renderer_unlock(ZathuraRenderer* renderer);
-
-/**
  * Add a page to the page cache.
  *
  * @param renderer renderer object.
@@ -180,10 +171,13 @@ ZathuraRenderRequest* zathura_render_request_new(ZathuraRenderer* renderer, zath
 /**
  * Add a page to the render thread list that should be rendered.
  *
- * @param request request object of the page that should be renderer
- * @param last_view_time last view time of the page
+ * @param request The render request for the page
+ * @param last_view_time The last view time of the page
+ * @param scale The combined document and page scale in logical pixels per point,
+ *   captured before queuing
+ * @param device_scale The uniform device scale, captured before queuing
  */
-void zathura_render_request(ZathuraRenderRequest* request, gint64 last_view_time);
+void zathura_render_request(ZathuraRenderRequest* request, gint64 last_view_time, double scale, double device_scale);
 
 /**
  * Abort an existing render request.

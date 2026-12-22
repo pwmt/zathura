@@ -42,14 +42,15 @@ GListModel* document_index_build_model(girara_session_t* session, girara_tree_no
 void index_scroll_to_current_page(zathura_t* zathura);
 
 /**
- * Calculates the new coordinates based on the rotation and scale level of the
- * document for the given rectangle
+ * Rotate a rectangle in page units without applying scale.
  *
- * @param page Page where the rectangle should be
  * @param rectangle The rectangle
- * @return New rectangle
+ * @param degree Rotation in degrees (0, 90, 180 or 270)
+ * @param height Unrotated page height
+ * @param width Unrotated page width
+ * @return Rotated rectangle
  */
-zathura_rectangle_t recalc_rectangle(zathura_page_t* page, zathura_rectangle_t rectangle);
+zathura_rectangle_t rotate_rectangle(zathura_rectangle_t rectangle, unsigned int degree, double height, double width);
 
 /**
  * Returns the page widget of the page
@@ -59,9 +60,9 @@ zathura_rectangle_t recalc_rectangle(zathura_page_t* page, zathura_rectangle_t r
  * @return The page widget of the page
  * @return NULL if an error occurred
  */
-GtkWidget* zathura_page_get_widget(zathura_t* zathura, zathura_page_t* page);
+ZathuraPageWidget* zathura_page_get_widget(zathura_t* zathura, zathura_page_t* page);
 
-GtkWidget* zathura_page_get_widget_by_number(zathura_t* zathura, unsigned int page_number);
+ZathuraPageWidget* zathura_page_get_widget_by_number(zathura_t* zathura, unsigned int page_number);
 
 /**
  * Set if the search results should be drawn or not
@@ -88,6 +89,38 @@ char* zathura_get_version_string(const zathura_plugin_manager_t* plugin_manager,
  * @return the current GdkClipboard, or NULL
  */
 GdkClipboard* get_selection(zathura_t* zathura);
+
+/**
+ * Copy text to the clipboard set in selection-clipboard and notify about it
+ * if selection-notification is enabled.
+ *
+ * @param zathura The zathura instance
+ * @param text The text to copy
+ *
+ * @return true if the text was copied
+ */
+bool copy_text_to_selection(zathura_t* zathura, const char* text);
+
+/**
+ * Copy an image to the clipboard set in selection-clipboard and notify about
+ * it if selection-notification is enabled.
+ *
+ * @param zathura The zathura instance
+ * @param texture The image to copy
+ *
+ * @return true if the image was copied
+ */
+bool copy_image_to_selection(zathura_t* zathura, GdkTexture* texture);
+
+/**
+ * Create a texture from a cairo image surface, e.g. to copy it to the
+ * clipboard.
+ *
+ * @param surface The image surface
+ *
+ * @return The texture, or NULL if it could not be created
+ */
+GdkTexture* texture_from_surface(cairo_surface_t* surface);
 
 /**
  * Returns the valid zoom value which needs to lie in the interval of zoom_min

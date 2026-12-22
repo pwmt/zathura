@@ -3,7 +3,6 @@
 #include "utils.h"
 
 #include <stdlib.h>
-#include <stdarg.h>
 #include <string.h>
 #include <stdio.h>
 #include <math.h>
@@ -22,6 +21,7 @@
 #include "document.h"
 #include "document-widget.h"
 #include "page.h"
+#include "page-widget.h"
 #include "render.h"
 #include "plugin.h"
 #include "content-type.h"
@@ -59,10 +59,10 @@ bool file_valid_extension(zathura_t* zathura, const char* path) {
 
 /* build children store from a girara tree node */
 static GListStore* index_element_build_children(girara_session_t* session, girara_tree_node_t* tree) {
-  GListStore* store            = g_list_store_new(ZATHURA_TYPE_INDEX_ELEMENT_OBJECT);
-  girara_list_t* list          = girara_node_get_children(tree);
-  zathura_t* zathura           = session->global.data;
-  zathura_document_t* document = zathura != NULL ? zathura_get_document(zathura) : NULL;
+  GListStore* store             = g_list_store_new(ZATHURA_TYPE_INDEX_ELEMENT_OBJECT);
+  g_autoptr(girara_list_t) list = girara_node_get_children(tree);
+  zathura_t* zathura            = session->global.data;
+  zathura_document_t* document  = zathura != NULL ? zathura_get_document(zathura) : NULL;
 
   for (size_t idx = 0; idx != girara_list_size(list); ++idx) {
     girara_tree_node_t* node               = girara_list_nth(list, idx);
@@ -135,10 +135,8 @@ static void index_path_copy(index_path_t* dst, const index_path_t* src) {
   }
 }
 
-/* returns TRUE to signal early termination (matches gtk_tree_model_foreach semantics
-   where the callback returning TRUE stops the entire walk) */
-static gboolean find_deepest_path(GListModel* level, unsigned int current_page, index_path_t* current,
-                                  index_path_t* best) {
+/* Return true to stop the walk once entries pass the current page. */
+static bool find_deepest_path(GListModel* level, unsigned int current_page, index_path_t* current, index_path_t* best) {
   guint n = g_list_model_get_n_items(level);
   for (guint i = 0; i < n; i++) {
     g_autoptr(ZathuraIndexElementObject) item = g_list_model_get_item(level, i);
@@ -147,19 +145,19 @@ static gboolean find_deepest_path(GListModel* level, unsigned int current_page, 
     }
     zathura_link_target_t target = zathura_link_get_target(item->element->link);
     if (target.page_number > current_page) {
-      return TRUE;
+      return true;
     }
     index_path_append(current, item);
     index_path_copy(best, current);
     if (item->children != NULL) {
       if (find_deepest_path(G_LIST_MODEL(item->children), current_page, current, best)) {
         current->depth--;
-        return TRUE;
+        return true;
       }
     }
     current->depth--;
   }
-  return FALSE;
+  return false;
 }
 
 /* walk the flat tree-list model expanding ancestors along the captured path;
@@ -198,7 +196,7 @@ static gboolean scroll_index_to_cursor(void* data) {
 void index_scroll_to_current_page(zathura_t* zathura) {
   GtkListView* view            = get_list_view(zathura);
   GtkSelectionModel* selection = gtk_list_view_get_model(view);
-  unsigned int current_page    = zathura_document_get_current_page_number(zathura_get_document(zathura));
+  unsigned int current_page    = zathura_document_widget_get_current_page_number(zathura->ui.document_widget);
 
   /* the selection wraps a GtkTreeListModel; its underlying model is the root GListStore */
   GtkTreeListModel* tree_model = GTK_TREE_LIST_MODEL(gtk_single_selection_get_model(GTK_SINGLE_SELECTION(selection)));
@@ -215,8 +213,8 @@ void index_scroll_to_current_page(zathura_t* zathura) {
   zathura->global.current_index_position = pos;
   g_idle_add(scroll_index_to_cursor, zathura);
 }
-static zathura_rectangle_t rotate_rectangle(zathura_rectangle_t rectangle, unsigned int degree, double height,
-                                            double width) {
+
+zathura_rectangle_t rotate_rectangle(zathura_rectangle_t rectangle, unsigned int degree, double height, double width) {
   zathura_rectangle_t tmp;
   switch (degree) {
   case 90:
@@ -244,32 +242,7 @@ static zathura_rectangle_t rotate_rectangle(zathura_rectangle_t rectangle, unsig
   return tmp;
 }
 
-zathura_rectangle_t recalc_rectangle(zathura_page_t* page, zathura_rectangle_t rectangle) {
-  if (page == NULL) {
-    return rectangle;
-  }
-
-  zathura_document_t* document = zathura_page_get_document(page);
-  if (document == NULL) {
-    return rectangle;
-  }
-
-  double page_height = zathura_page_get_height(page);
-  double page_width  = zathura_page_get_width(page);
-  double scale       = zathura_document_get_scale(document);
-
-  zathura_rectangle_t tmp =
-      rotate_rectangle(rectangle, (zathura_document_get_rotation(document) + zathura_page_get_rotation(page)) % 360,
-                       page_height, page_width);
-  tmp.x1 *= scale;
-  tmp.x2 *= scale;
-  tmp.y1 *= scale;
-  tmp.y2 *= scale;
-
-  return tmp;
-}
-
-GtkWidget* zathura_page_get_widget(zathura_t* zathura, zathura_page_t* page) {
+ZathuraPageWidget* zathura_page_get_widget(zathura_t* zathura, zathura_page_t* page) {
   if (zathura == NULL || page == NULL || zathura->ui.document_widget == NULL) {
     return NULL;
   }
@@ -282,7 +255,7 @@ GtkWidget* zathura_page_get_widget(zathura_t* zathura, zathura_page_t* page) {
   return zathura_document_widget_get_page(zathura->ui.document_widget, page_number);
 }
 
-GtkWidget* zathura_page_get_widget_by_number(zathura_t* zathura, unsigned int page_number) {
+ZathuraPageWidget* zathura_page_get_widget_by_number(zathura_t* zathura, unsigned int page_number) {
   if (zathura == NULL || !zathura_has_document(zathura) || zathura->ui.document_widget == NULL) {
     return NULL;
   }
@@ -297,11 +270,6 @@ void document_draw_search_results(zathura_t* zathura, bool value) {
 
   /* set state of search results highlight */
   zathura->global.are_search_results_highlighted = value;
-
-  /* nothing to highlight until the preload is done */
-  if (zathura_document_widget_page_widgets_loaded(zathura->ui.document_widget) == false) {
-    return;
-  }
   zathura_document_widget_set_draw_search_results(zathura->ui.document_widget, value);
 }
 
@@ -352,6 +320,99 @@ GdkClipboard* get_selection(zathura_t* zathura) {
 
   girara_error("Invalid value for the selection-clipboard setting");
   return NULL;
+}
+
+bool copy_text_to_selection(zathura_t* zathura, const char* text) {
+  g_return_val_if_fail(zathura != NULL && text != NULL, false);
+
+  GdkClipboard* selection = get_selection(zathura);
+  if (selection == NULL) {
+    return false;
+  }
+
+  /* copy to clipboard */
+  gdk_clipboard_set_text(selection, text);
+
+  bool notification = true;
+  girara_setting_get(zathura->ui.session, "selection-notification", &notification);
+
+  if (notification == true) {
+    g_autofree char* target = NULL;
+    girara_setting_get(zathura->ui.session, "selection-clipboard", &target);
+
+    g_autofree char* stripped_text = g_strdelimit(g_strdup(text), "\n\t\r\n", ' ');
+    g_autofree char* escaped_text =
+        g_markup_printf_escaped(_("Copied selected text to selection %s: %s"), target, stripped_text);
+
+    girara_notify(zathura->ui.session, GIRARA_INFO, "%s", escaped_text);
+  }
+
+  return true;
+}
+
+bool copy_image_to_selection(zathura_t* zathura, GdkTexture* texture) {
+  g_return_val_if_fail(zathura != NULL && texture != NULL, false);
+
+  GdkClipboard* selection = get_selection(zathura);
+  if (selection == NULL) {
+    return false;
+  }
+
+  gdk_clipboard_set(selection, GDK_TYPE_TEXTURE, texture);
+
+  bool notification = true;
+  girara_setting_get(zathura->ui.session, "selection-notification", &notification);
+
+  if (notification == true) {
+    g_autofree char* target = NULL;
+    girara_setting_get(zathura->ui.session, "selection-clipboard", &target);
+
+    g_autofree char* escaped_text = g_markup_printf_escaped(_("Copied selected image to selection %s"), target);
+
+    girara_notify(zathura->ui.session, GIRARA_INFO, "%s", escaped_text);
+  }
+
+  return true;
+}
+
+GdkTexture* texture_from_surface(cairo_surface_t* surface) {
+  g_return_val_if_fail(surface != NULL, NULL);
+
+  /* build a GdkTexture from the cairo image surface */
+  cairo_surface_flush(surface);
+  cairo_surface_t* argb = cairo_surface_reference(surface);
+  if (cairo_image_surface_get_format(surface) != CAIRO_FORMAT_ARGB32) {
+    /* plugins commonly return RGB24; convert so the copy still works */
+    cairo_surface_destroy(argb);
+    argb = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, cairo_image_surface_get_width(surface),
+                                      cairo_image_surface_get_height(surface));
+    if (cairo_surface_status(argb) != CAIRO_STATUS_SUCCESS) {
+      cairo_surface_destroy(argb);
+      return NULL;
+    }
+    cairo_t* cr = cairo_create(argb);
+    cairo_set_source_surface(cr, surface, 0, 0);
+    cairo_paint(cr);
+    cairo_destroy(cr);
+    cairo_surface_flush(argb);
+  }
+
+  const int width      = cairo_image_surface_get_width(argb);
+  const int height     = cairo_image_surface_get_height(argb);
+  const int stride     = cairo_image_surface_get_stride(argb);
+  const guchar* pixels = cairo_image_surface_get_data(argb);
+  /* cairo native-endian ARGB32 maps to b8g8r8a8 on little endian and a8r8g8b8 on big endian */
+#if G_BYTE_ORDER == G_LITTLE_ENDIAN
+  const GdkMemoryFormat format = GDK_MEMORY_B8G8R8A8_PREMULTIPLIED;
+#else
+  const GdkMemoryFormat format = GDK_MEMORY_A8R8G8B8_PREMULTIPLIED;
+#endif
+  GBytes* bytes       = g_bytes_new(pixels, (gsize)stride * (gsize)height);
+  GdkTexture* texture = gdk_memory_texture_new(width, height, format, bytes, (gsize)stride);
+  g_bytes_unref(bytes);
+  cairo_surface_destroy(argb);
+
+  return texture;
 }
 
 static char* write_first_page_column_list(unsigned int* first_page_columns, unsigned int size) {
@@ -422,8 +483,8 @@ char* increment_first_page_column(const char* first_page_column_list, const unsi
     return g_strdup(first_page_column_list);
   }
 
-  unsigned int size      = 0;
-  unsigned int* settings = parse_first_page_column_list(first_page_column_list, &size);
+  unsigned int size                 = 0;
+  g_autofree unsigned int* settings = parse_first_page_column_list(first_page_column_list, &size);
 
   /* Lookup current setting. Signed value to avoid negative overflow when modifying it later. */
   int column = 1;
@@ -578,7 +639,9 @@ static void cut_rectangle(const zathura_rectangle_t* rect, girara_list_t* points
 
       *r = (zathura_rectangle_t){x, y, cx, cy};
       y  = cy;
-      girara_list_append_unique(rectangles, cmp_rectangle, r);
+      if (girara_list_append_unique(rectangles, cmp_rectangle, r) == false) {
+        g_free(r);
+      }
     }
     x = cx;
   }
@@ -608,10 +671,11 @@ bool search_document(zathura_t* zathura, girara_argument_t* argument, bool disab
   girara_session_t* session = zathura->ui.session;
 
   const unsigned int num_pages = zathura_document_get_number_of_pages(zathura->document);
-  const unsigned int cur_page  = zathura_document_get_current_page_number(zathura->document);
-  GtkWidget* cur_page_widget = zathura_page_get_widget(zathura, zathura_document_get_page(zathura->document, cur_page));
-  bool new_search            = argument->data != NULL;
-  bool nohlsearch            = false;
+  const unsigned int cur_page  = zathura_document_widget_get_current_page_number(zathura->ui.document_widget);
+  ZathuraPageWidget* cur_page_widget =
+      zathura_page_get_widget(zathura, zathura_document_get_page(zathura->document, cur_page));
+  bool new_search             = argument->data != NULL;
+  bool nohlsearch             = false;
   bool first_time_after_abort = false;
 
   girara_setting_get(session, "nohlsearch", &nohlsearch);
@@ -641,7 +705,7 @@ bool search_document(zathura_t* zathura, girara_argument_t* argument, bool disab
       continue;
     }
 
-    GtkWidget* page_widget = zathura_page_get_widget(zathura, page);
+    ZathuraPageWidget* page_widget = zathura_page_get_widget(zathura, page);
 
     int num_search_results = 0, current = -1;
     g_object_get(G_OBJECT(page_widget), "search-current", &current, "search-length", &num_search_results, NULL);
@@ -666,10 +730,11 @@ bool search_document(zathura_t* zathura, girara_argument_t* argument, bool disab
       /* the next result is on a different page */
       g_object_set(G_OBJECT(page_widget), "search-current", -1, NULL);
 
-      for (unsigned int npage_id = 1; npage_id < num_pages; ++npage_id) {
-        int ntmp                     = cur_page + diff * (page_id + npage_id);
-        zathura_page_t* npage        = zathura_document_get_page(zathura->document, (ntmp + 2 * num_pages) % num_pages);
-        GtkWidget* npage_page_widget = zathura_page_get_widget(zathura, npage);
+      /* the last step returns to the current page and wraps when no other page has results */
+      for (unsigned int npage_id = 1; npage_id <= num_pages; ++npage_id) {
+        int ntmp              = cur_page + diff * (page_id + npage_id);
+        zathura_page_t* npage = zathura_document_get_page(zathura->document, (ntmp + 2 * num_pages) % num_pages);
+        ZathuraPageWidget* npage_page_widget = zathura_page_get_widget(zathura, npage);
         g_object_get(G_OBJECT(npage_page_widget), "search-length", &num_search_results, NULL);
         if (num_search_results != 0) {
           target_page = npage;
@@ -683,15 +748,16 @@ bool search_document(zathura_t* zathura, girara_argument_t* argument, bool disab
   }
 
   if (target_page != NULL) {
-    girara_list_t* results   = NULL;
-    GtkWidget* page_widget   = zathura_page_get_widget(zathura, target_page);
-    GObject* obj_page_widget = G_OBJECT(page_widget);
+    girara_list_t* results         = NULL;
+    ZathuraPageWidget* page_widget = zathura_page_get_widget(zathura, target_page);
+    GObject* obj_page_widget       = G_OBJECT(page_widget);
     g_object_set(obj_page_widget, "search-current", target_idx, NULL);
     g_object_get(obj_page_widget, "search-results", &results, NULL);
 
     /* Need to adjust rectangle to page scale and orientation */
     zathura_rectangle_t* rect     = girara_list_nth(results, target_idx);
-    zathura_rectangle_t rectangle = recalc_rectangle(target_page, *rect);
+    zathura_rectangle_t rectangle = zathura_page_widget_recalc_rectangle(
+        zathura_document_widget_ensure_page(zathura->ui.document_widget, zathura_page_get_index(target_page)), *rect);
 
     bool search_hadjust = true;
     girara_setting_get(session, "search-hadjust", &search_hadjust);
@@ -699,7 +765,7 @@ bool search_document(zathura_t* zathura, girara_argument_t* argument, bool disab
     /* compute the position of the center of the page */
     double pos_x = 0;
     double pos_y = 0;
-    page_number_to_position(zathura, zathura_page_get_index(target_page), 0.5, 0.5, &pos_x, &pos_y);
+    page_number_to_position(zathura->ui.document_widget, zathura_page_get_index(target_page), 0.5, 0.5, &pos_x, &pos_y);
 
     /* correction to center the current result                          */
     /* NOTE: rectangle is in viewport units, already scaled and rotated */
@@ -728,7 +794,7 @@ bool search_document(zathura_t* zathura, girara_argument_t* argument, bool disab
     position_set(zathura, pos_x, pos_y);
     zathura_jumplist_add(zathura);
 
-    unsigned int current_page_number = zathura_document_get_current_page_number(zathura->document);
+    unsigned int current_page_number = zathura_document_widget_get_current_page_number(zathura->ui.document_widget);
     zathura_set_current_search_result_previous_pages(zathura, current_page_number);
     zathura_modify_current_search_result(zathura, target_idx + 1);
 

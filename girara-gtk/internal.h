@@ -13,6 +13,14 @@
 
 #define UNUSED(x) GIRARA_UNUSED(x)
 
+/* A released button is implicit in the binding, even when present in the event state. */
+static inline guint girara_mouse_event_normalize_mask(girara_event_type_t type, guint button, guint mask) {
+  if (type == GIRARA_EVENT_BUTTON_RELEASE && button >= GIRARA_MOUSE_BUTTON1 && button <= GIRARA_MOUSE_BUTTON5) {
+    mask &= ~(GDK_BUTTON1_MASK << (button - GIRARA_MOUSE_BUTTON1));
+  }
+  return mask;
+}
+
 /* Normalize keyboard modifiers and keypad keys for view and inputbar handlers. */
 bool girara_clean_key_mask(GtkEventControllerKey* controller, GdkModifierType state, guint* clean, guint* keyval);
 
@@ -31,11 +39,15 @@ void girara_shortcut_mapping_free(girara_shortcut_mapping_t* mapping);
 
 void girara_shortcut_free(girara_shortcut_t* shortcut);
 
+void girara_mouse_event_free(girara_mouse_event_t* mouse_event);
+
 void girara_argument_mapping_free(girara_argument_mapping_t* argument_mapping);
 
 void girara_command_free(girara_command_t* command);
 
 void girara_focus_view(girara_session_t* session);
+
+void girara_completion_clear(girara_session_t* session);
 
 void widget_add_class(GtkWidget* widget, const char* styleclass);
 
@@ -198,11 +210,6 @@ struct girara_session_private_s {
   GMutex feedkeys_mutex;
 
   /**
-   * Used in session-specific paths
-   */
-  char* session_name;
-
-  /**
    * List of all settings
    */
   girara_list_t* settings;
@@ -230,11 +237,12 @@ struct girara_session_private_s {
   } config;
 
   struct {
-    GList* entries;
-    GList* entries_current;
+    GListStore* model;
+    GtkSingleSelection* selection;
+    GtkSliceListModel* visible_model;
+    GtkSingleSelection* view_selection;
     char* previous_command;
-    char* previous_parameter;
-    size_t previous_length;
+    char* previous_input;
     bool command_mode;
   } completion;
 };

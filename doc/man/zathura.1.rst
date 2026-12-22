@@ -1,3 +1,5 @@
+.. SPDX-License-Identifier: Zlib
+
 Manpage
 =======
 
@@ -128,6 +130,12 @@ General
     Reload document
   Tab
     Show index and switch to **Index mode**
+  v
+    Show a caret on the current page and switch to **Visual mode**
+  V
+    Select the line under the caret and switch to **Visual mode**
+  gv
+    Switch to **Visual mode** with the last selection
   d
     Toggle dual page view
   D
@@ -199,6 +207,8 @@ Index mode
     Move to upper or lower entry
   ^u, ^d
     Scroll and move up or down by half a screen
+  ^b, ^f, PageUp, PageDown
+    Scroll and move up or down by a full screen
   l, Right, zo
     Expand entry
   zO
@@ -218,6 +228,76 @@ Index mode
   Tab, Escape, ^[, ^c
     Hide index and switch to normal mode
 
+Visual mode
+
+  Visual mode selects text with the keyboard. It starts with a caret at the top
+  of the visible part of the current page, or at the current search result on
+  it. j, k, w, b, e and their big word variants continue on the next or
+  previous page, so selections can span pages. Motions take a count, e.g. 3w
+  or 10j. Text selection needs a plugin that provides the text layout of a
+  page.
+
+  Images can be selected too, through their labels (see s). A selected image
+  is highlighted instead of the caret; y copies it, and v, V or any motion goes
+  back to the text next to it.
+
+  h, l, Left, Right
+    Move the caret one character left or right on the line
+  j, k, Down, Up
+    Move the caret one line down or up
+  w, b, e
+    Move to the start of the next word, the start of the previous word or the
+    end of the word
+  W, B, E
+    Like w, b and e, but words are separated by blanks only
+  0, Home, ^, $, End
+    Move to the start of the line, its first non-blank character or its end
+  gg, G
+    Move to the first or the last line of the document
+  fX, FX
+    Move to the next or previous character X on the line
+  tX, TX
+    Move to just before the next or just after the previous character X on the
+    line
+  ;, ,
+    Repeat the last f, F, t or T in the same or the opposite direction
+  s
+    Show labels on the visible words and images and move the caret to the word,
+    or select the image, whose label is typed. An image is outlined and its
+    label sits in the top left corner of its visible part on the page; images
+    smaller than 16 points get none.
+  iw, aw, iW, aW
+    Select the word under the caret, with the blanks around it for aw and aW
+  v
+    Start or stop a characterwise selection
+  V
+    Start or stop a linewise selection
+  o
+    Move the caret to the other end of the selection
+  y
+    Copy the selection, or the selected image, to the clipboard set by
+    *selection-clipboard* and switch back. The copied text or image stays
+    highlighted for a moment, see *visual-flash-duration*.
+  y{motion}
+    Without a selection, copy the text that a motion, fX, FX, tX, TX, ;, "," or
+    a label of s moves over and stay in visual mode, e.g. yw, y$, 2yj or yfX.
+    As in vim, e, E, $, f and t copy the character they end on, j, k, gg and G
+    copy whole lines, and the other motions leave out the character they end
+    on. The caret moves to the start of the copied text, which is highlighted
+    for a moment.
+  yiw, yaw, yiW, yaW
+    Without a selection, copy the word under the caret
+  yy
+    Without a selection, copy the line of the caret and stay in visual mode.
+    With a count, copy that many lines, e.g. 3yy.
+  Y
+    Without a selection, copy to the end of the line, like y$. With a
+    selection, copy its whole lines and switch back.
+  \:
+    Open the command line
+  Escape, ^[, ^c
+    Clear the selection and switch back. After y, only cancel the y.
+
 
 Mouse bindings
 
@@ -230,7 +310,9 @@ Mouse bindings
   Button1 (left click)
     Follow link
   Drag Button1
-    Select text
+    Select text, also across pages. Dragging near the top or bottom of the
+    window scrolls. A selection across pages needs the same plugin support as
+    visual mode and stays highlighted until the next click or Escape.
   Drag S-Button1
     Highlight region
   Button3 (right click)
@@ -375,8 +457,25 @@ based sandbox enabled. Some features are disabled when using sandbox mode:
 * SyncTeX support
 * accessibility support
 
-The sandbox mode is still experimental with some libc implementations. The
-current supported and tested libc implementations is glibc.
+Sandbox threat model
+~~~~~~~~~~~~~~~~~~~~
+
+zathura-sandbox implements two independent security layers, landlock and
+seccomp, which both implement the threat model independently. zathura parses and
+renders complex multimedia data that often originates from untrusted sources.
+The threat model assumes the existence of exploitable bugs in the libraries used
+by zathura, and that code execution in the context of the zathura process is a
+possible consequence of opening malicious files. To mitigate this,
+zathura-sandbox blocks dangerous operations at the process level to prevent
+damage. It does so by preventing write access to the file system, IPC
+communication and network access. As a consequence, persistent changes to the
+system, sandbox escape and extraction of data are blocked, and the remaining
+attack surface is that of the Linux kernel interfaces (system calls), which is
+severely limited when using the seccomp implementation. By default
+zathura-sandbox uses both seccomp and landlock to provide maximum isolation.
+(X11 is not supported by the full sandbox implementation and only covers a best
+effort isolation, X11 clients cannot be isolated and IPC with other X11 windows
+allows sandbox escape)
 
 Known bugs
 ----------

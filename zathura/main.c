@@ -153,18 +153,24 @@ static void cb_app_startup(GApplication* app, gpointer data) {
   gtk_application_add_window(GTK_APPLICATION(app), GTK_WINDOW(ctx->zathura->ui.session->gtk.window));
 }
 
+static void app_open(zathura_app_ctx_t* ctx, GFile* file);
+
 static void cb_app_activate(GApplication* UNUSED(app), gpointer data) {
-  /* present the window when the app starts without a file */
   zathura_app_ctx_t* ctx = data;
+  if (ctx->raw_file != NULL) {
+    g_autoptr(GFile) file = g_file_new_for_commandline_arg(ctx->raw_file);
+    app_open(ctx, file);
+    return;
+  }
+
+  /* present the window when the app starts without a file */
   if (ctx->zathura && ctx->zathura->ui.session && ctx->zathura->ui.session->gtk.window) {
     gtk_window_present(GTK_WINDOW(ctx->zathura->ui.session->gtk.window));
   }
 }
 
-static void cb_app_open(GApplication* UNUSED(app), GFile** files, gint n_files, const gchar* UNUSED(hint),
-                        gpointer data) {
-  zathura_app_ctx_t* ctx = data;
-  if (!ctx->zathura || n_files < 1) {
+static void app_open(zathura_app_ctx_t* ctx, GFile* file) {
+  if (!ctx->zathura) {
     return;
   }
 
@@ -174,7 +180,7 @@ static void cb_app_open(GApplication* UNUSED(app), GFile** files, gint n_files, 
   if (!g_strcmp0(ctx->raw_file, "-")) {
     path = "-";
   } else {
-    gfile_path = g_file_get_path(files[0]);
+    gfile_path = g_file_get_path(file);
     /* g_file_get_path returns NULL for non-local URIs; fall back to the raw argument */
     path = gfile_path ? gfile_path : ctx->raw_file;
   }
@@ -199,25 +205,21 @@ static void cb_app_shutdown(GApplication* UNUSED(app), gpointer data) {
   }
 }
 
-static GStrv build_argv_for_child(int idx, char** argv, int argc, char** orig_argv, int orig_argc, int file_idx_base) {
+/* the child reads the document from stdin only if it inherits it, g_spawn uses /dev/null otherwise */
+static GSpawnFlags spawn_stdin_flag(const char* file) {
+  return g_strcmp0(file, "-") == 0 ? G_SPAWN_CHILD_INHERITS_STDIN : G_SPAWN_DEFAULT;
+}
+
+static GStrv build_argv_for_child(const char* file, char** files, int nfiles, char** orig_argv) {
   GPtrArray* arr = g_ptr_array_new();
-  g_ptr_array_add(arr, g_strdup(orig_argv[0]));
-  for (int i = 1; i < orig_argc; i++) {
-    if (!g_strcmp0(orig_argv[i], "--fork")) {
-      continue;
+  for (char** arg = orig_argv; *arg != NULL; arg++) {
+    bool skip = g_strcmp0(*arg, "--fork") == 0;
+    for (int j = 0; j < nfiles; j++) {
+      skip = skip || *arg == files[j];
     }
-    bool is_file = false;
-    for (int j = 0; j < argc - file_idx_base && !is_file; j++) {
-      if (!g_strcmp0(orig_argv[i], argv[file_idx_base + j])) {
-        is_file = true;
-      }
+    if (!skip || *arg == file) {
+      g_ptr_array_add(arr, g_strdup(*arg));
     }
-    if (!is_file) {
-      g_ptr_array_add(arr, g_strdup(orig_argv[i]));
-    }
-  }
-  if (idx > 0) {
-    g_ptr_array_add(arr, g_strdup(argv[idx]));
   }
   g_ptr_array_add(arr, NULL);
   return (GStrv)g_ptr_array_free(arr, FALSE);
@@ -295,8 +297,8 @@ GIRARA_VISIBLE int main(int argc, char* argv[]) {
   g_autoptr(GOptionContext) context = g_option_context_new(" [file1] [file2] [...]");
   g_option_context_add_main_entries(context, entries, NULL);
 
-  const int orig_argc     = argc;
-  g_auto(GStrv) orig_argv = g_strdupv(argv);
+  /* keep the original arguments to pass them on and find the files in them by pointer */
+  g_autofree char** orig_argv = g_memdup2(argv, sizeof(char*) * (argc + 1));
 
   g_autoptr(GError) error = NULL;
   if (!g_option_context_parse(context, &argc, &argv, &error)) {
@@ -339,25 +341,26 @@ GIRARA_VISIBLE int main(int argc, char* argv[]) {
     return -1;
   }
 
-  /* g_option_context_parse has some funny (documented) behavior:
-   * * for "-- a b c" you get no -- in argv
-   * * for "-- --" you get -- in argv twice
-   * * for "-- -a" you get -- in argv
-   *
-   * So if there is one -- in argv, we need to ignore it. */
-  const bool has_double_dash = argc > 1 && !g_strcmp0(argv[1], "--");
-  const int file_idx_base    = has_double_dash ? 2 : 1;
+  /* g_option_context_parse can leave the "--" separator in argv */
+  for (int i = 1; i < argc; i++) {
+    if (g_strcmp0(argv[i], "--") == 0) {
+      memmove(&argv[i], &argv[i + 1], sizeof(char*) * (argc - i));
+      argc--;
+      break;
+    }
+  }
 
-  int file_idx = argc > file_idx_base ? file_idx_base : 0;
+  int file_idx = argc > 1 ? 1 : 0;
   /* If more than one file, fork an instance for each. */
-  if (!print_version && argc > file_idx_base + 1) {
+  if (!print_version && argc > 2) {
     g_autoptr(girara_list_t) child_pids = girara_list_new();
 
-    for (int idx = file_idx_base; idx < argc; ++idx) {
-      g_auto(GStrv) spawn_argv = build_argv_for_child(idx, argv, argc, orig_argv, orig_argc, file_idx_base);
+    for (int idx = 1; idx < argc; ++idx) {
+      g_auto(GStrv) spawn_argv = build_argv_for_child(argv[idx], &argv[1], argc - 1, orig_argv);
       GPid pid;
       if (!g_spawn_async(NULL, spawn_argv, NULL,
-                         G_SPAWN_SEARCH_PATH | (forkback ? G_SPAWN_DEFAULT : G_SPAWN_DO_NOT_REAP_CHILD),
+                         G_SPAWN_SEARCH_PATH | (forkback ? G_SPAWN_DEFAULT : G_SPAWN_DO_NOT_REAP_CHILD) |
+                             spawn_stdin_flag(argv[idx]),
                          forkback ? start_process_group : NULL, NULL, &pid, &error)) {
         girara_error("Could not spawn: %s", error->message);
         return -1;
@@ -376,10 +379,11 @@ GIRARA_VISIBLE int main(int argc, char* argv[]) {
   }
 
   /* Fork into the background if the user really wants to ... */
-  if (!print_version && forkback && file_idx < file_idx_base + 1) {
-    g_auto(GStrv) spawn_argv = build_argv_for_child(file_idx, argv, argc, orig_argv, orig_argc, file_idx_base);
-    if (!g_spawn_async(NULL, spawn_argv, NULL, G_SPAWN_DEFAULT | G_SPAWN_SEARCH_PATH, start_process_group, NULL, NULL,
-                       &error)) {
+  if (!print_version && forkback) {
+    g_auto(GStrv) spawn_argv = build_argv_for_child(file_idx ? argv[file_idx] : NULL, &argv[1], argc - 1, orig_argv);
+    if (!g_spawn_async(NULL, spawn_argv, NULL,
+                       G_SPAWN_SEARCH_PATH | spawn_stdin_flag(file_idx != 0 ? argv[file_idx] : NULL),
+                       start_process_group, NULL, NULL, &error)) {
       girara_error("Could not spawn: %s", error->message);
       return -1;
     }
@@ -424,27 +428,19 @@ GIRARA_VISIBLE int main(int argc, char* argv[]) {
       .mode           = mode,
       .bookmark_name  = bookmark_name,
       .search_string  = search_string,
-      .raw_file       = NULL,
+      .raw_file       = file_idx ? argv[file_idx] : NULL,
       .page_number    = page_number,
       .argv           = argv,
       .zathura        = NULL,
   };
 
   /* a NULL application id keeps the process non-unique and skips D-Bus registration */
-  g_autoptr(GtkApplication) app = gtk_application_new(NULL, G_APPLICATION_NON_UNIQUE | G_APPLICATION_HANDLES_OPEN);
+  g_autoptr(GtkApplication) app = gtk_application_new(NULL, G_APPLICATION_NON_UNIQUE);
   g_signal_connect(app, "startup", G_CALLBACK(cb_app_startup), &ctx);
   g_signal_connect(app, "activate", G_CALLBACK(cb_app_activate), &ctx);
-  g_signal_connect(app, "open", G_CALLBACK(cb_app_open), &ctx);
   g_signal_connect(app, "shutdown", G_CALLBACK(cb_app_shutdown), &ctx);
 
-  /* feed g_application_run a minimal argv so it routes via open or activate */
-  char* run_argv[3] = {argv[0], NULL, NULL};
-  int run_argc      = 1;
-  if (file_idx) {
-    ctx.raw_file = argv[file_idx];
-    run_argv[1]  = argv[file_idx];
-    run_argc     = 2;
-  }
-
-  return g_application_run(G_APPLICATION(app), run_argc, run_argv);
+  /* the file is opened in activate since g_application_run would parse a name starting with a dash as an option */
+  char* run_argv[2] = {argv[0], NULL};
+  return g_application_run(G_APPLICATION(app), 1, run_argv);
 }

@@ -49,7 +49,8 @@ bool cmd_bookmark_create(girara_session_t* session, girara_list_t* argument_list
   zathura_bookmark_t* bookmark = zathura_bookmark_get(zathura, bookmark_name);
   bool update                  = bookmark != NULL ? true : false;
 
-  bookmark = zathura_bookmark_add(zathura, bookmark_name, zathura_document_get_current_page_number(document) + 1);
+  bookmark = zathura_bookmark_add(zathura, bookmark_name,
+                                  zathura_document_widget_get_current_page_number(zathura->ui.document_widget) + 1);
   if (bookmark == NULL) {
     if (update == true) {
       girara_notify(session, GIRARA_ERROR, _("Could not update bookmark: %s"), bookmark_name);
@@ -142,10 +143,8 @@ bool cmd_bookmark_open(girara_session_t* session, girara_list_t* argument_list) 
   }
 
   zathura_jumplist_add(zathura);
-  page_set(zathura, bookmark->page - 1);
-  if (bookmark->x != DBL_MIN && bookmark->y != DBL_MIN) {
-    position_set(zathura, bookmark->x, bookmark->y);
-  }
+  const bool has_position = bookmark->x != DBL_MIN && bookmark->y != DBL_MIN;
+  page_set(zathura, bookmark->page - 1, has_position ? bookmark->x : -1, has_position ? bookmark->y : -1, false);
   zathura_jumplist_add(zathura);
 
   return true;
@@ -240,7 +239,7 @@ bool cmd_info(girara_session_t* session, girara_list_t* UNUSED(argument_list)) {
       {_("Other"), ZATHURA_DOCUMENT_INFORMATION_OTHER},
   };
 
-  girara_list_t* information = zathura_document_get_information(zathura_get_document(zathura), NULL);
+  g_autoptr(girara_list_t) information = zathura_document_get_information(zathura_get_document(zathura), NULL);
   if (information == NULL) {
     girara_notify(session, GIRARA_INFO, _("No information available."));
     return false;
@@ -422,7 +421,7 @@ bool cmd_search(girara_session_t* session, const char* input, girara_argument_t*
   zathura->global.search_string = g_strdup(input);
 
   unsigned int number_of_pages     = zathura_document_get_number_of_pages(document);
-  unsigned int current_page_number = zathura_document_get_current_page_number(document);
+  unsigned int current_page_number = zathura_document_widget_get_current_page_number(zathura->ui.document_widget);
 
   zathura->global.total_search_results  = 0;
   zathura->global.current_search_result = 0;
@@ -440,9 +439,9 @@ bool cmd_search(girara_session_t* session, const char* input, girara_argument_t*
       continue;
     }
 
-    GtkWidget* page_widget   = zathura_page_get_widget(zathura, page);
-    GObject* obj_page_widget = G_OBJECT(page_widget);
-    girara_list_t* result    = zathura_page_search_text(page, input, &error);
+    ZathuraPageWidget* page_widget = zathura_page_get_widget(zathura, page);
+    GObject* obj_page_widget       = G_OBJECT(page_widget);
+    girara_list_t* result          = zathura_page_search_text(page, input, &error);
 
     if (result == NULL || girara_list_size(result) == 0) {
       girara_list_free(result);
@@ -520,6 +519,8 @@ bool cmd_export(girara_session_t* session, girara_list_t* argument_list) {
     }
     /* image */
   } else if (strncmp(file_identifier, "image-p", image_len) == 0 && strlen(file_identifier) >= 10) {
+    g_autoptr(girara_list_t) images = NULL;
+
     /* parse page id */
     const char* input    = file_identifier + image_len;
     char* input_image_id = NULL;
@@ -540,7 +541,7 @@ bool cmd_export(girara_session_t* session, girara_list_t* argument_list) {
       goto image_error;
     }
 
-    girara_list_t* images = zathura_page_images_get(page, NULL);
+    images = zathura_page_images_get(page, NULL);
     if (images == NULL) {
       goto image_error;
     }
@@ -627,7 +628,7 @@ bool cmd_exec(girara_session_t* session, girara_list_t* argument_list) {
   zathura_document_t* document = zathura_get_document(zathura);
   if (document != NULL) {
     const char* path  = zathura_document_get_path(document);
-    unsigned int page = zathura_document_get_current_page_number(document);
+    unsigned int page = zathura_document_widget_get_current_page_number(zathura->ui.document_widget);
     char page_buf[G_ASCII_DTOSTR_BUF_SIZE];
     g_ascii_dtostr(page_buf, G_ASCII_DTOSTR_BUF_SIZE, page + 1);
 
@@ -658,7 +659,7 @@ bool cmd_offset(girara_session_t* session, girara_list_t* argument_list) {
   }
 
   /* no argument: take current page as offset */
-  unsigned int page_offset = zathura_document_get_current_page_number(document);
+  unsigned int page_offset = zathura_document_widget_get_current_page_number(zathura->ui.document_widget);
 
   /* retrieve offset from argument */
   if (girara_list_size(argument_list) == 1) {
@@ -673,7 +674,7 @@ bool cmd_offset(girara_session_t* session, girara_list_t* argument_list) {
     }
   }
 
-  zathura_document_set_page_offset(document, page_offset);
+  zathura_document_widget_set_page_offset(zathura->ui.document_widget, page_offset);
 
   return true;
 }

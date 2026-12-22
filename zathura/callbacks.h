@@ -5,8 +5,6 @@
 
 #include <gtk/gtk.h>
 #include <girara-gtk/inputbar.h>
-#include <girara/types.h>
-#include <girara/macros.h>
 
 #include "internal.h"
 #include "document.h"
@@ -18,9 +16,8 @@
  *
  * @param widget The gtk window of zathura
  * @param zathura Correspondending zathura session
- * @return true if no error occurred and the event has been handled
  */
-gboolean cb_destroy(GtkWidget* widget, zathura_t* zathura);
+void cb_destroy(GtkWidget* widget, zathura_t* zathura);
 
 /**
  * This function gets called when the buffer of girara changes
@@ -29,46 +26,8 @@ gboolean cb_destroy(GtkWidget* widget, zathura_t* zathura);
  */
 void cb_buffer_changed(girara_session_t* session);
 
-/**
- * This function gets called when the value of the horizontal scrollbars
- * changes (e.g.: by scrolling, moving to another page)
- *
- * @param adjustment The hadjustment of the page view
- * @param data NULL
- */
-void cb_view_hadjustment_value_changed(GtkAdjustment* adjustment, gpointer data);
-
-/**
- * This function gets called when the value of the vertical scrollbars
- * changes (e.g.: by scrolling, moving to another page)
- *
- * @param adjustment The vadjustment of the page view
- * @param data NULL
- */
-void cb_view_vadjustment_value_changed(GtkAdjustment* adjustment, gpointer data);
-
-/**
- * This function gets called when the bounds or the page_size of the horizontal
- * scrollbar change (e.g. when the zoom level is changed).
- *
- * It adjusts the value of the horizontal scrollbar
- *
- * @param adjustment The horizontal adjustment of a gtkScrolledWindow
- * @param data The zathura instance
- */
-void cb_view_hadjustment_changed(GtkAdjustment* adjustment, gpointer data);
-
-/**
- * This function gets called when the bounds or the page_size of the vertical
- * scrollbar change (e.g. when the zoom level is changed).
- *
- * It adjusts the value of the vertical scrollbar based on its previous
- * adjustment, stored in the tracking adjustment zathura->ui.hadjustment.
- *
- * @param adjustment The vertical adjustment of a gtkScrolledWindow
- * @param data The zathura instance
- */
-void cb_view_vadjustment_changed(GtkAdjustment* adjustment, gpointer data);
+/** Update application page selection and the statusbar after document scrolling. */
+void cb_document_widget_position_changed(ZathuraDocumentWidget* widget, zathura_t* zathura);
 
 /**
  * This function gets called when the program need to refresh the document view.
@@ -100,6 +59,16 @@ void cb_scale_factor(GObject* object, GParamSpec* pspec, gpointer data);
  * @param data The zathura instance
  */
 void cb_view_realized(GtkWidget* widget, gpointer data);
+
+/**
+ * Called when the window enters or leaves a monitor. Updates the PPI, which
+ * differs between monitors.
+ *
+ * @param surface Unused
+ * @param monitor Unused
+ * @param data The zathura instance
+ */
+void cb_surface_monitor(GdkSurface* surface, GdkMonitor* monitor, gpointer data);
 
 /**
  * This function gets called when the monitor configuration changes (e.g.
@@ -242,7 +211,48 @@ void cb_page_widget_image_selected(ZathuraPageWidget* page, GdkTexture* texture,
 
 void cb_page_widget_scaled_button_release(ZathuraPageWidget* page, scaled_button_release_event_t* event, void* data);
 
-void cb_page_widget_link(ZathuraPageWidget* page, void* data);
+/**
+ * Called when the pointer enters a link. Shows the pointer cursor and prepares
+ * the tooltip that previews the link's target.
+ *
+ * @param page page view widget
+ * @param link link under the pointer
+ * @param data The zathura instance
+ */
+void cb_page_widget_enter_link(ZathuraPageWidget* page, zathura_link_t* link, void* data);
+
+/**
+ * Called when the pointer leaves a link. Restores the cursor and drops the
+ * link's tooltip.
+ *
+ * @param page page view widget
+ * @param data The zathura instance
+ */
+void cb_page_widget_leave_link(ZathuraPageWidget* page, void* data);
+
+/**
+ * Called when a page widget received a new rendering. Renders the preview of
+ * the hovered link again, since zoom or recolor changes outdate it, or once its
+ * target page has been rendered if it was busy before.
+ *
+ * @param page page view widget
+ * @param data The zathura instance
+ */
+void cb_page_widget_rendered(ZathuraPageWidget* page, void* data);
+
+/**
+ * Shows the tooltip of the link under the pointer, if one is ready.
+ *
+ * @param widget page view widget
+ * @param x x coordinate of the pointer in widget coordinates
+ * @param y y coordinate of the pointer in widget coordinates
+ * @param keyboard_mode true if the tooltip was triggered with the keyboard
+ * @param tooltip the tooltip to fill
+ * @param data The zathura instance
+ * @return true if the tooltip should be shown
+ */
+gboolean cb_page_widget_query_tooltip(GtkWidget* widget, int x, int y, gboolean keyboard_mode, GtkTooltip* tooltip,
+                                      void* data);
 
 void cb_gesture_zoom_begin(GtkGesture* self, GdkEventSequence* sequence, void* data);
 

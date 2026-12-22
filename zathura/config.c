@@ -17,7 +17,6 @@
 #include "completion.h"
 #include "document-widget.h"
 #include "marks.h"
-#include "render.h"
 #include "shortcuts.h"
 #include "utils.h"
 #include "zathura.h"
@@ -64,21 +63,25 @@ static void cb_color_change(girara_session_t* session, const char* name, girara_
   g_return_if_fail(name != NULL);
   zathura_t* zathura = session->global.data;
 
-  const char* string_value = (const char*)value;
+  const char* string_value = value;
   if (g_strcmp0(name, "highlight-color") == 0) {
     parse_color(&zathura->ui.colors.highlight_color, string_value);
   } else if (g_strcmp0(name, "highlight-fg") == 0) {
     parse_color(&zathura->ui.colors.highlight_color_fg, string_value);
   } else if (g_strcmp0(name, "highlight-active-color") == 0) {
     parse_color(&zathura->ui.colors.highlight_color_active, string_value);
+  } else if (g_strcmp0(name, "visual-caret-color") == 0) {
+    parse_color(&zathura->ui.colors.visual_caret_color, string_value);
   } else if (g_strcmp0(name, "recolor-darkcolor") == 0) {
-    if (zathura->sync.render_thread != NULL) {
-      zathura_renderer_set_recolor_colors_str(zathura->sync.render_thread, NULL, string_value);
+    if (zathura->ui.document_widget != NULL) {
+      zathura_document_widget_set_recolor_colors(zathura->ui.document_widget, NULL, string_value);
     }
+    return;
   } else if (g_strcmp0(name, "recolor-lightcolor") == 0) {
-    if (zathura->sync.render_thread != NULL) {
-      zathura_renderer_set_recolor_colors_str(zathura->sync.render_thread, string_value, NULL);
+    if (zathura->ui.document_widget != NULL) {
+      zathura_document_widget_set_recolor_colors(zathura->ui.document_widget, string_value, NULL);
     }
+    return;
   } else if (g_strcmp0(name, "render-loading-bg") == 0) {
     parse_color(&zathura->ui.colors.render_loading_bg, string_value);
   } else if (g_strcmp0(name, "render-loading-fg") == 0) {
@@ -91,7 +94,10 @@ static void cb_color_change(girara_session_t* session, const char* name, girara_
     parse_color(&zathura->ui.colors.signature_error, string_value);
   }
 
-  zathura_document_widget_render_all(zathura->ui.document_widget);
+  // TODO: Switch to a helper that only redraws without recomputing the layout.
+  if (zathura->ui.document_widget != NULL) {
+    zathura_document_widget_render_all(zathura->ui.document_widget);
+  }
 }
 
 static void cb_nohlsearch_changed(girara_session_t* session, const char* UNUSED(name),
@@ -196,12 +202,8 @@ static void cb_setting_recolor_adjust_lightness_change(girara_session_t* session
   g_return_if_fail(name != NULL);
   zathura_t* zathura = session->global.data;
 
-  const bool bool_value = *((const bool*)value);
-
-  if (zathura->sync.render_thread != NULL &&
-      zathura_renderer_recolor_adjust_lightness_enabled(zathura->sync.render_thread) != bool_value) {
-    zathura_renderer_enable_recolor_adjust_lightness(zathura->sync.render_thread, bool_value);
-    zathura_document_widget_render_all(zathura->ui.document_widget);
+  if (zathura->ui.document_widget != NULL) {
+    zathura_document_widget_set_recolor_adjust_lightness(zathura->ui.document_widget, *(const bool*)value);
   }
 }
 
@@ -298,6 +300,10 @@ static void add_default_shortcuts(girara_session_t* gsession, girara_mode_t mode
   girara_shortcut_add(gsession, 0, GDK_KEY_question, NULL, sc_focus_inputbar, mode, 0, "?");
   girara_shortcut_add(gsession, 0, GDK_KEY_colon, NULL, sc_focus_inputbar, mode, 0, ":");
   girara_shortcut_add(gsession, 0, GDK_KEY_o, NULL, sc_focus_inputbar, mode, 0, ":open ");
+
+  girara_shortcut_add(gsession, 0, GDK_KEY_v, NULL, sc_visual, mode, DEFAULT, NULL);
+  girara_shortcut_add(gsession, 0, GDK_KEY_V, NULL, sc_visual, mode, LINEWISE, NULL);
+  girara_shortcut_add(gsession, 0, 0, "gv", sc_visual_reselect, mode, 0, NULL);
   girara_shortcut_add(gsession, 0, GDK_KEY_O, NULL, sc_focus_inputbar, mode, APPEND_FILEPATH, ":open ");
 
   girara_shortcut_add(gsession, 0, GDK_KEY_f, NULL, sc_follow, mode, 0, NULL);
@@ -436,15 +442,17 @@ void config_load_default(zathura_t* zathura) {
   zathura->modes.index        = girara_mode_add(gsession, "index");
   zathura->modes.insert       = girara_mode_add(gsession, "insert");
   zathura->modes.presentation = girara_mode_add(gsession, "presentation");
+  zathura->modes.visual       = girara_mode_add(gsession, "visual");
 
 #define NORMAL zathura->modes.normal
 #define INSERT zathura->modes.insert
 #define INDEX zathura->modes.index
 #define FULLSCREEN zathura->modes.fullscreen
 #define PRESENTATION zathura->modes.presentation
+#define VISUAL zathura->modes.visual
 
   const girara_mode_t all_modes[] = {
-      NORMAL, INSERT, INDEX, FULLSCREEN, PRESENTATION,
+      NORMAL, INSERT, INDEX, FULLSCREEN, PRESENTATION, VISUAL,
   };
 
   /* Set default mode */
@@ -494,7 +502,7 @@ void config_load_default(zathura_t* zathura) {
   girara_setting_add(gsession, "window-decoration",        &bool_value,          BOOLEAN, TRUE,  _("Show window decorations"), NULL, NULL);
   girara_setting_add(gsession, "statusbar-h-padding",      &statusbar_h_padding, INT,     TRUE,  _("Horizontal padding for the status, input, and notification bars"), NULL, NULL);
   girara_setting_add(gsession, "statusbar-v-padding",      &statusbar_v_padding, INT,     TRUE,  _("Vertical padding for the status, input, and notification bars"), NULL, NULL);
-  girara_setting_add(gsession, "n-completion-items",       &n_completion_items,  UINT,    TRUE,  _("Number of completion items"), NULL, NULL);
+  girara_setting_add(gsession, "n-completion-items",       &n_completion_items,  UINT,    FALSE, _("Number of completion items"), NULL, NULL);
   girara_setting_add(gsession, "exec-command",             "",                   STRING,  FALSE, _("Command to execute in :exec"), NULL, NULL);
   girara_setting_add(gsession, "guioptions",               "s",                  STRING,  FALSE, _("Show or hide certain GUI elements"), cb_guioptions, NULL);
 
@@ -532,6 +540,9 @@ void config_load_default(zathura_t* zathura) {
   girara_setting_add(gsession, "highlight-color",       NULL,         STRING, false, _("Color for highlighting"), cb_color_change, NULL);
   girara_setting_add(gsession, "highlight-fg",          NULL,         STRING, false, _("Foreground color for highlighting"),cb_color_change, NULL);
   girara_setting_add(gsession, "highlight-active-color",NULL,         STRING, false, _("Color for highlighting (active)"), cb_color_change, NULL);
+  girara_setting_add(gsession, "visual-caret-color",    NULL,         STRING, false, _("Color of the caret in visual mode"), cb_color_change, NULL);
+  int_value = 150;
+  girara_setting_add(gsession, "visual-flash-duration", &int_value,   INT,    false, _("Milliseconds to highlight text or an image copied in visual mode"), NULL, NULL);
   girara_setting_add(gsession, "render-loading-bg",     NULL,         STRING, false, _("'Loading ...' background color"), cb_color_change, NULL);
   girara_setting_add(gsession, "render-loading-fg",     NULL,         STRING, false, _("'Loading ...' foreground color"), cb_color_change, NULL);
 
@@ -560,6 +571,8 @@ void config_load_default(zathura_t* zathura) {
   girara_setting_add(gsession, "link-hadjust",               &bool_value,  BOOLEAN, false, _("Align link target to the left"), NULL, NULL);
   bool_value = true;
   girara_setting_add(gsession, "link-zoom",                  &bool_value,  BOOLEAN, false, _("Let zoom be changed when following links"), NULL, NULL);
+  bool_value = true;
+  girara_setting_add(gsession, "link-preview",               &bool_value,  BOOLEAN, false, _("Show link targets when hovering over links"), NULL, NULL);
   bool_value = true;
   girara_setting_add(gsession, "search-hadjust",             &bool_value,  BOOLEAN, false, _("Center result horizontally"), NULL, NULL);
   bool_value = true;
@@ -621,6 +634,7 @@ void config_load_default(zathura_t* zathura) {
   girara_setting_set(gsession, "highlight-color", "rgba(159,251,0,0.5)");
   girara_setting_set(gsession, "highlight-fg", "rgba(0,0,0,0.5)");
   girara_setting_set(gsession, "highlight-active-color", "rgba(0,188,0,0.5)");
+  girara_setting_set(gsession, "visual-caret-color", "rgba(255,128,0,0.7)");
   girara_setting_set(gsession, "render-loading-bg", "#FFFFFF");
   girara_setting_set(gsession, "render-loading-fg", "#000000");
   girara_setting_set(gsession, "signature-success-color", "rgba(18%,80%,33%,0.9)");
@@ -658,37 +672,89 @@ void config_load_default(zathura_t* zathura) {
   add_default_mouse_events(gsession, FULLSCREEN);
 
   /* Index mode */
-  girara_shortcut_add(gsession, 0,                GDK_KEY_Tab,         NULL, sc_toggle_index,   INDEX, 0,                  NULL);
-  girara_shortcut_add(gsession, 0,                GDK_KEY_k,           NULL, sc_navigate_index, INDEX, UP,                 NULL);
-  girara_shortcut_add(gsession, 0,                GDK_KEY_j,           NULL, sc_navigate_index, INDEX, DOWN,               NULL);
-  girara_shortcut_add(gsession, GDK_CONTROL_MASK, GDK_KEY_d,           NULL, sc_navigate_index, INDEX, HALF_DOWN,          NULL);
-  girara_shortcut_add(gsession, GDK_CONTROL_MASK, GDK_KEY_u,           NULL, sc_navigate_index, INDEX, HALF_UP,            NULL);
-  girara_shortcut_add(gsession, 0,                GDK_KEY_h,           NULL, sc_navigate_index, INDEX, COLLAPSE,           NULL);
-  girara_shortcut_add(gsession, 0,                0,                   "zc", sc_navigate_index, INDEX, COLLAPSE,           NULL);
-  girara_shortcut_add(gsession, 0,                0,                   "zC", sc_navigate_index, INDEX, COLLAPSE_RECURSIVE, NULL);
-  girara_shortcut_add(gsession, 0,                GDK_KEY_H,           NULL, sc_navigate_index, INDEX, COLLAPSE_ALL,       NULL);
-  girara_shortcut_add(gsession, 0,                0,                   "zM", sc_navigate_index, INDEX, COLLAPSE_ALL,       NULL);
-  girara_shortcut_add(gsession, 0,                GDK_KEY_l,           NULL, sc_navigate_index, INDEX, EXPAND,             NULL);
-  girara_shortcut_add(gsession, 0,                0,                   "zo", sc_navigate_index, INDEX, EXPAND,             NULL);
-  girara_shortcut_add(gsession, 0,                0,                   "zO", sc_navigate_index, INDEX, EXPAND_RECURSIVE,   NULL);
-  girara_shortcut_add(gsession, 0,                GDK_KEY_L,           NULL, sc_navigate_index, INDEX, EXPAND_ALL,         NULL);
-  girara_shortcut_add(gsession, 0,                0,                   "zR", sc_navigate_index, INDEX, EXPAND_ALL,         NULL);
-  girara_shortcut_add(gsession, 0,                GDK_KEY_Up,          NULL, sc_navigate_index, INDEX, UP,                 NULL);
-  girara_shortcut_add(gsession, 0,                GDK_KEY_KP_Up,       NULL, sc_navigate_index, INDEX, UP,                 NULL);
-  girara_shortcut_add(gsession, 0,                GDK_KEY_Down,        NULL, sc_navigate_index, INDEX, DOWN,               NULL);
-  girara_shortcut_add(gsession, 0,                GDK_KEY_KP_Down,     NULL, sc_navigate_index, INDEX, DOWN,               NULL);
-  girara_shortcut_add(gsession, 0,                GDK_KEY_Left,        NULL, sc_navigate_index, INDEX, COLLAPSE,           NULL);
-  girara_shortcut_add(gsession, 0,                GDK_KEY_KP_Left,     NULL, sc_navigate_index, INDEX, COLLAPSE,           NULL);
-  girara_shortcut_add(gsession, 0,                GDK_KEY_Right,       NULL, sc_navigate_index, INDEX, EXPAND,             NULL);
-  girara_shortcut_add(gsession, 0,                GDK_KEY_KP_Right,    NULL, sc_navigate_index, INDEX, EXPAND,             NULL);
-  girara_shortcut_add(gsession, 0,                GDK_KEY_space,       NULL, sc_navigate_index, INDEX, SELECT,             NULL);
-  girara_shortcut_add(gsession, 0,                GDK_KEY_Return,      NULL, sc_navigate_index, INDEX, SELECT,             NULL);
-  girara_shortcut_add(gsession, GDK_CONTROL_MASK, GDK_KEY_j,           NULL, sc_navigate_index, INDEX, SELECT,             NULL);
-  girara_shortcut_add(gsession, 0,                0,                   "gg", sc_navigate_index, INDEX, TOP,                NULL);
-  girara_shortcut_add(gsession, 0,                0,                   "G",  sc_navigate_index, INDEX, BOTTOM,             NULL);
-  girara_shortcut_add(gsession, 0,                GDK_KEY_Escape,      NULL, sc_toggle_index,   INDEX, 0,                  NULL);
-  girara_shortcut_add(gsession, GDK_CONTROL_MASK, GDK_KEY_bracketleft, NULL, sc_toggle_index,   INDEX, 0,                  NULL);
-  girara_shortcut_add(gsession, GDK_CONTROL_MASK, GDK_KEY_c,           NULL, sc_toggle_index,   INDEX, 0,                  NULL);
+  girara_shortcut_add(gsession, 0,                GDK_KEY_Tab,          NULL, sc_toggle_index,   INDEX, 0,                  NULL);
+  girara_shortcut_add(gsession, 0,                GDK_KEY_k,            NULL, sc_navigate_index, INDEX, UP,                 NULL);
+  girara_shortcut_add(gsession, 0,                GDK_KEY_j,            NULL, sc_navigate_index, INDEX, DOWN,               NULL);
+  girara_shortcut_add(gsession, GDK_CONTROL_MASK, GDK_KEY_d,            NULL, sc_navigate_index, INDEX, HALF_DOWN,          NULL);
+  girara_shortcut_add(gsession, GDK_CONTROL_MASK, GDK_KEY_u,            NULL, sc_navigate_index, INDEX, HALF_UP,            NULL);
+  girara_shortcut_add(gsession, GDK_CONTROL_MASK, GDK_KEY_f,            NULL, sc_navigate_index, INDEX, FULL_DOWN,          NULL);
+  girara_shortcut_add(gsession, GDK_CONTROL_MASK, GDK_KEY_b,            NULL, sc_navigate_index, INDEX, FULL_UP,            NULL);
+  girara_shortcut_add(gsession, 0,                GDK_KEY_Page_Down,    NULL, sc_navigate_index, INDEX, FULL_DOWN,          NULL);
+  girara_shortcut_add(gsession, 0,                GDK_KEY_KP_Page_Down, NULL, sc_navigate_index, INDEX, FULL_DOWN,          NULL);
+  girara_shortcut_add(gsession, 0,                GDK_KEY_Page_Up,      NULL, sc_navigate_index, INDEX, FULL_UP,            NULL);
+  girara_shortcut_add(gsession, 0,                GDK_KEY_KP_Page_Up,   NULL, sc_navigate_index, INDEX, FULL_UP,            NULL);
+  girara_shortcut_add(gsession, 0,                GDK_KEY_h,            NULL, sc_navigate_index, INDEX, COLLAPSE,           NULL);
+  girara_shortcut_add(gsession, 0,                0,                    "zc", sc_navigate_index, INDEX, COLLAPSE,           NULL);
+  girara_shortcut_add(gsession, 0,                0,                    "zC", sc_navigate_index, INDEX, COLLAPSE_RECURSIVE, NULL);
+  girara_shortcut_add(gsession, 0,                GDK_KEY_H,            NULL, sc_navigate_index, INDEX, COLLAPSE_ALL,       NULL);
+  girara_shortcut_add(gsession, 0,                0,                    "zM", sc_navigate_index, INDEX, COLLAPSE_ALL,       NULL);
+  girara_shortcut_add(gsession, 0,                GDK_KEY_l,            NULL, sc_navigate_index, INDEX, EXPAND,             NULL);
+  girara_shortcut_add(gsession, 0,                0,                    "zo", sc_navigate_index, INDEX, EXPAND,             NULL);
+  girara_shortcut_add(gsession, 0,                0,                    "zO", sc_navigate_index, INDEX, EXPAND_RECURSIVE,   NULL);
+  girara_shortcut_add(gsession, 0,                GDK_KEY_L,            NULL, sc_navigate_index, INDEX, EXPAND_ALL,         NULL);
+  girara_shortcut_add(gsession, 0,                0,                    "zR", sc_navigate_index, INDEX, EXPAND_ALL,         NULL);
+  girara_shortcut_add(gsession, 0,                GDK_KEY_Up,           NULL, sc_navigate_index, INDEX, UP,                 NULL);
+  girara_shortcut_add(gsession, 0,                GDK_KEY_KP_Up,        NULL, sc_navigate_index, INDEX, UP,                 NULL);
+  girara_shortcut_add(gsession, 0,                GDK_KEY_Down,         NULL, sc_navigate_index, INDEX, DOWN,               NULL);
+  girara_shortcut_add(gsession, 0,                GDK_KEY_KP_Down,      NULL, sc_navigate_index, INDEX, DOWN,               NULL);
+  girara_shortcut_add(gsession, 0,                GDK_KEY_Left,         NULL, sc_navigate_index, INDEX, COLLAPSE,           NULL);
+  girara_shortcut_add(gsession, 0,                GDK_KEY_KP_Left,      NULL, sc_navigate_index, INDEX, COLLAPSE,           NULL);
+  girara_shortcut_add(gsession, 0,                GDK_KEY_Right,        NULL, sc_navigate_index, INDEX, EXPAND,             NULL);
+  girara_shortcut_add(gsession, 0,                GDK_KEY_KP_Right,     NULL, sc_navigate_index, INDEX, EXPAND,             NULL);
+  girara_shortcut_add(gsession, 0,                GDK_KEY_space,        NULL, sc_navigate_index, INDEX, SELECT,             NULL);
+  girara_shortcut_add(gsession, 0,                GDK_KEY_Return,       NULL, sc_navigate_index, INDEX, SELECT,             NULL);
+  girara_shortcut_add(gsession, GDK_CONTROL_MASK, GDK_KEY_j,            NULL, sc_navigate_index, INDEX, SELECT,             NULL);
+  girara_shortcut_add(gsession, 0,                0,                    "gg", sc_navigate_index, INDEX, TOP,                NULL);
+  girara_shortcut_add(gsession, 0,                0,                    "G",  sc_navigate_index, INDEX, BOTTOM,             NULL);
+  girara_shortcut_add(gsession, 0,                GDK_KEY_Escape,       NULL, sc_toggle_index,   INDEX, 0,                  NULL);
+  girara_shortcut_add(gsession, GDK_CONTROL_MASK, GDK_KEY_bracketleft,  NULL, sc_toggle_index,   INDEX, 0,                  NULL);
+  girara_shortcut_add(gsession, GDK_CONTROL_MASK, GDK_KEY_c,            NULL, sc_toggle_index,   INDEX, 0,                  NULL);
+
+  /* Visual mode */
+  girara_shortcut_add(gsession, 0,                GDK_KEY_h,           NULL, sc_visual_move, VISUAL, LEFT,                NULL);
+  girara_shortcut_add(gsession, 0,                GDK_KEY_Left,        NULL, sc_visual_move, VISUAL, LEFT,                NULL);
+  girara_shortcut_add(gsession, 0,                GDK_KEY_l,           NULL, sc_visual_move, VISUAL, RIGHT,               NULL);
+  girara_shortcut_add(gsession, 0,                GDK_KEY_Right,       NULL, sc_visual_move, VISUAL, RIGHT,               NULL);
+  girara_shortcut_add(gsession, 0,                GDK_KEY_k,           NULL, sc_visual_move, VISUAL, UP,                  NULL);
+  girara_shortcut_add(gsession, 0,                GDK_KEY_Up,          NULL, sc_visual_move, VISUAL, UP,                  NULL);
+  girara_shortcut_add(gsession, 0,                GDK_KEY_j,           NULL, sc_visual_move, VISUAL, DOWN,                NULL);
+  girara_shortcut_add(gsession, 0,                GDK_KEY_Down,        NULL, sc_visual_move, VISUAL, DOWN,                NULL);
+  girara_shortcut_add(gsession, 0,                GDK_KEY_w,           NULL, sc_visual_move, VISUAL, WORD_FORWARD,        NULL);
+  girara_shortcut_add(gsession, 0,                GDK_KEY_b,           NULL, sc_visual_move, VISUAL, WORD_BACKWARD,       NULL);
+  girara_shortcut_add(gsession, 0,                GDK_KEY_e,           NULL, sc_visual_move, VISUAL, WORD_END,            NULL);
+  girara_shortcut_add(gsession, 0,                GDK_KEY_W,           NULL, sc_visual_move, VISUAL, BIGWORD_FORWARD,     NULL);
+  girara_shortcut_add(gsession, 0,                GDK_KEY_B,           NULL, sc_visual_move, VISUAL, BIGWORD_BACKWARD,    NULL);
+  girara_shortcut_add(gsession, 0,                GDK_KEY_E,           NULL, sc_visual_move, VISUAL, BIGWORD_END,         NULL);
+  girara_shortcut_add(gsession, 0,                GDK_KEY_0,           NULL, sc_visual_move, VISUAL, LINE_START,          NULL);
+  girara_shortcut_add(gsession, 0,                GDK_KEY_Home,        NULL, sc_visual_move, VISUAL, LINE_START,          NULL);
+  girara_shortcut_add(gsession, 0,                GDK_KEY_asciicircum, NULL, sc_visual_move, VISUAL, LINE_FIRST_NONBLANK, NULL);
+  girara_shortcut_add(gsession, 0,                GDK_KEY_dollar,      NULL, sc_visual_move, VISUAL, LINE_END,            NULL);
+  girara_shortcut_add(gsession, 0,                GDK_KEY_End,         NULL, sc_visual_move, VISUAL, LINE_END,            NULL);
+  girara_shortcut_add(gsession, 0,                0,                   "gg", sc_visual_move, VISUAL, TOP,                 NULL);
+  girara_shortcut_add(gsession, 0,                0,                   "G",  sc_visual_move, VISUAL, BOTTOM,              NULL);
+  girara_shortcut_add(gsession, 0,                GDK_KEY_v,           NULL, sc_visual,      VISUAL, CHARWISE,            NULL);
+  girara_shortcut_add(gsession, 0,                GDK_KEY_V,           NULL, sc_visual,      VISUAL, LINEWISE,            NULL);
+  girara_shortcut_add(gsession, 0,                GDK_KEY_o,           NULL, sc_visual_swap, VISUAL, 0,                   NULL);
+  girara_shortcut_add(gsession, 0,                GDK_KEY_y,           NULL, sc_visual_yank, VISUAL, 0,                   NULL);
+  girara_shortcut_add(gsession, 0,                GDK_KEY_Y,           NULL, sc_visual_yank, VISUAL, LINE_END,            NULL);
+  girara_shortcut_add(gsession, 0,                GDK_KEY_Escape,      NULL, sc_visual_exit, VISUAL, 0,                   NULL);
+  girara_shortcut_add(gsession, GDK_CONTROL_MASK, GDK_KEY_bracketleft, NULL, sc_visual_exit, VISUAL, 0,                   NULL);
+  girara_shortcut_add(gsession, GDK_CONTROL_MASK, GDK_KEY_c,           NULL, sc_visual_exit, VISUAL, 0,                   NULL);
+  girara_shortcut_add(gsession, 0,                GDK_KEY_colon,       NULL, sc_focus_inputbar, VISUAL, 0,                ":");
+  girara_shortcut_add(gsession, 0,                GDK_KEY_f,           NULL, sc_visual_find, VISUAL, FIND_FORWARD,        NULL);
+  girara_shortcut_add(gsession, 0,                GDK_KEY_F,           NULL, sc_visual_find, VISUAL, FIND_BACKWARD,       NULL);
+  girara_shortcut_add(gsession, 0,                GDK_KEY_t,           NULL, sc_visual_find, VISUAL, TILL_FORWARD,        NULL);
+  girara_shortcut_add(gsession, 0,                GDK_KEY_T,           NULL, sc_visual_find, VISUAL, TILL_BACKWARD,       NULL);
+  girara_shortcut_add(gsession, 0,                GDK_KEY_semicolon,   NULL, sc_visual_find_repeat, VISUAL, FORWARD,      NULL);
+  girara_shortcut_add(gsession, 0,                GDK_KEY_comma,       NULL, sc_visual_find_repeat, VISUAL, BACKWARD,     NULL);
+  girara_shortcut_add(gsession, 0,                0,                   "iw", sc_visual_select, VISUAL, WORD_INNER,        NULL);
+  girara_shortcut_add(gsession, 0,                0,                   "aw", sc_visual_select, VISUAL, WORD_AROUND,       NULL);
+  girara_shortcut_add(gsession, 0,                0,                   "iW", sc_visual_select, VISUAL, BIGWORD_INNER,     NULL);
+  girara_shortcut_add(gsession, 0,                0,                   "aW", sc_visual_select, VISUAL, BIGWORD_AROUND,    NULL);
+  girara_shortcut_add(gsession, 0,                GDK_KEY_s,           NULL, sc_visual_jump,   VISUAL, 0,                 NULL);
+
+  /* Visual mode - Mouse events */
+  add_default_mouse_events(gsession, VISUAL);
 
   /* Presentation mode */
   girara_shortcut_add(gsession, 0,              GDK_KEY_J,             NULL, sc_navigate,            PRESENTATION, NEXT,         NULL);
@@ -825,6 +891,16 @@ void config_load_default(zathura_t* zathura) {
   girara_shortcut_mapping_add(gsession, "toggle_page_mode",         sc_toggle_page_mode);
   girara_shortcut_mapping_add(gsession, "toggle_presentation",      sc_toggle_presentation);
   girara_shortcut_mapping_add(gsession, "toggle_single_page_mode",  sc_toggle_single_page_mode);
+  girara_shortcut_mapping_add(gsession, "visual",                   sc_visual);
+  girara_shortcut_mapping_add(gsession, "visual_exit",              sc_visual_exit);
+  girara_shortcut_mapping_add(gsession, "visual_find",              sc_visual_find);
+  girara_shortcut_mapping_add(gsession, "visual_find_repeat",       sc_visual_find_repeat);
+  girara_shortcut_mapping_add(gsession, "visual_jump",              sc_visual_jump);
+  girara_shortcut_mapping_add(gsession, "visual_reselect",          sc_visual_reselect);
+  girara_shortcut_mapping_add(gsession, "visual_select",            sc_visual_select);
+  girara_shortcut_mapping_add(gsession, "visual_move",              sc_visual_move);
+  girara_shortcut_mapping_add(gsession, "visual_swap",              sc_visual_swap);
+  girara_shortcut_mapping_add(gsession, "visual_yank",              sc_visual_yank);
   girara_shortcut_mapping_add(gsession, "zoom",                     sc_zoom);
   girara_shortcut_mapping_add(gsession, "zoom_page",                sc_zoom_page);
 
@@ -868,6 +944,25 @@ void config_load_default(zathura_t* zathura) {
   girara_argument_mapping_add(gsession, "rotate-cw",          ROTATE_CW);
   girara_argument_mapping_add(gsession, "rotate-ccw",         ROTATE_CCW);
   girara_argument_mapping_add(gsession, "equal_none",         ZATHURA_EQUAL_NONE);
+  girara_argument_mapping_add(gsession, "char",               CHARWISE);
+  girara_argument_mapping_add(gsession, "line",               LINEWISE);
+  girara_argument_mapping_add(gsession, "word-forward",       WORD_FORWARD);
+  girara_argument_mapping_add(gsession, "word-backward",      WORD_BACKWARD);
+  girara_argument_mapping_add(gsession, "word-end",           WORD_END);
+  girara_argument_mapping_add(gsession, "bigword-forward",    BIGWORD_FORWARD);
+  girara_argument_mapping_add(gsession, "bigword-backward",   BIGWORD_BACKWARD);
+  girara_argument_mapping_add(gsession, "bigword-end",        BIGWORD_END);
+  girara_argument_mapping_add(gsession, "line-start",         LINE_START);
+  girara_argument_mapping_add(gsession, "line-first-nonblank", LINE_FIRST_NONBLANK);
+  girara_argument_mapping_add(gsession, "line-end",           LINE_END);
+  girara_argument_mapping_add(gsession, "find-forward",       FIND_FORWARD);
+  girara_argument_mapping_add(gsession, "find-backward",      FIND_BACKWARD);
+  girara_argument_mapping_add(gsession, "till-forward",       TILL_FORWARD);
+  girara_argument_mapping_add(gsession, "till-backward",      TILL_BACKWARD);
+  girara_argument_mapping_add(gsession, "word-inner",         WORD_INNER);
+  girara_argument_mapping_add(gsession, "word-around",        WORD_AROUND);
+  girara_argument_mapping_add(gsession, "bigword-inner",      BIGWORD_INNER);
+  girara_argument_mapping_add(gsession, "bigword-around",     BIGWORD_AROUND);
   girara_argument_mapping_add(gsession, "equal_width",        ZATHURA_EQUAL_WIDTH);
   girara_argument_mapping_add(gsession, "equal_height",       ZATHURA_EQUAL_HEIGHT);
   girara_argument_mapping_add(gsession, "smooth-up",          SMOOTH_UP);

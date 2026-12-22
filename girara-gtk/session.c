@@ -30,7 +30,6 @@ static int cb_sort_settings(const void* data1, const void* data2) {
 
 static void init_template_engine(GiraraTemplate* csstemplate) {
   static const char variable_names[][24] = {
-      "session",
       "default-fg",
       "default-bg",
       "inputbar-fg",
@@ -78,7 +77,7 @@ void css_template_fill_font(GiraraTemplate* csstemplate, const char* font) {
     girara_template_set_variable_value(csstemplate, "font-size", "9pt");
   } else {
     g_autofree char* size = g_strdup_printf("%d%s", pango_font_description_get_size(descr) / PANGO_SCALE,
-                                            pango_font_description_get_size_is_absolute(descr) ? "" : "pt");
+                                            pango_font_description_get_size_is_absolute(descr) ? "px" : "pt");
     girara_template_set_variable_value(csstemplate, "font-size", size);
   }
 
@@ -99,8 +98,6 @@ void css_template_fill_font(GiraraTemplate* csstemplate, const char* font) {
 
 static void fill_template_with_values(girara_session_t* session) {
   GiraraTemplate* csstemplate = session->private_data->csstemplate;
-
-  girara_template_set_variable_value(csstemplate, "session", session->private_data->session_name);
 
   g_autofree char* font = NULL;
   girara_setting_get(session, "font", &font);
@@ -227,7 +224,7 @@ girara_session_t* girara_session_create(void) {
   girara_session_private_t* session_private = session->private_data;
 
   /* init values */
-  session->bindings.mouse_events       = girara_list_new_with_free(g_free);
+  session->bindings.mouse_events       = girara_list_new_with_free((girara_free_function_t)girara_mouse_event_free);
   session->bindings.commands           = girara_list_new_with_free((girara_free_function_t)girara_command_free);
   session->bindings.special_commands   = girara_list_new_with_free(g_free);
   session->bindings.shortcuts          = girara_list_new_with_free((girara_free_function_t)girara_shortcut_free);
@@ -284,7 +281,7 @@ girara_session_t* girara_session_create(void) {
   session_private->gtk.overlay    = gtk_overlay_new();
   session_private->gtk.bottom_box = GTK_BOX(gtk_box_new(GTK_ORIENTATION_VERTICAL, 0));
   session->gtk.view               = gtk_stack_new();
-  gtk_widget_set_can_focus(session->gtk.view, true);
+  gtk_widget_set_focusable(session->gtk.view, TRUE);
   session->gtk.statusbar         = girara_statusbar_new();
   session->gtk.notification_area = girara_notification_area_new();
   session->gtk.inputbar          = girara_inputbar_new(session);
@@ -297,16 +294,13 @@ bool girara_session_init(girara_session_t* session, const char* sessionname) {
     return false;
   }
 
-  /* set session name */
-  session->private_data->session_name = g_strdup(sessionname);
-
   /* load CSS style */
   fill_template_with_values(session);
   g_signal_connect(G_OBJECT(session->private_data->csstemplate), "changed", G_CALLBACK(css_template_changed), session);
 
   /* window */
   session->gtk.window = gtk_window_new();
-  gtk_widget_set_name(session->gtk.window, session->private_data->session_name);
+  gtk_widget_set_name(session->gtk.window, sessionname);
 
   /* apply CSS style */
   css_template_changed(session->private_data->csstemplate, session);
@@ -383,27 +377,13 @@ bool girara_session_init(girara_session_t* session, const char* sessionname) {
     gtk_widget_set_visible(GTK_WIDGET(session->gtk.statusbar), FALSE);
   }
 
-  gtk_widget_grab_focus(GTK_WIDGET(session->gtk.view));
+  girara_focus_view(session);
 
   return true;
 }
 
 static void girara_session_private_free(girara_session_private_t* session) {
   g_return_if_fail(session != NULL);
-
-  g_free(session->session_name);
-  session->session_name = NULL;
-
-  // clean up completation state
-  g_list_free(session->completion.entries);
-  session->completion.entries         = NULL;
-  session->completion.entries_current = NULL;
-
-  g_free(session->completion.previous_command);
-  session->completion.previous_command = NULL;
-
-  g_free(session->completion.previous_parameter);
-  session->completion.previous_parameter = NULL;
 
   /* clean up config handles */
   girara_list_free(session->config.handles);
@@ -441,6 +421,8 @@ void girara_session_destroy(girara_session_t* session) {
   if (!session) {
     return;
   }
+
+  girara_completion_clear(session);
 
   /* clean up shortcuts */
   girara_list_free(session->bindings.shortcuts);
@@ -489,8 +471,8 @@ char* girara_buffer_get(girara_session_t* session) {
   return (session->global.buffer) ? g_strdup(session->global.buffer->str) : NULL;
 }
 
-/* the view stack is not focusable, so grabbing focus on it leaves focus outside the
-   stack and the capture-phase key controller stops seeing keys */
+/* Prefer the active view's focus target. The stack itself is a fallback so its
+ * capture-phase key controller still receives keys without a focusable child. */
 void girara_focus_view(girara_session_t* session) {
   g_return_if_fail(session != NULL && session->gtk.view != NULL);
 
@@ -498,7 +480,7 @@ void girara_focus_view(girara_session_t* session) {
   if (child != NULL && gtk_widget_grab_focus(child)) {
     return;
   }
-  gtk_widget_grab_focus(GTK_WIDGET(session->gtk.view));
+  gtk_widget_grab_focus(session->gtk.view);
 }
 
 void girara_notify(girara_session_t* session, girara_log_level_t level, const char* format, ...) {
