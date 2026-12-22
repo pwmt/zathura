@@ -1112,6 +1112,11 @@ static void document_replacement_ready(ZathuraDocumentWidget* widget, zathura_t*
   const unsigned int rotation = zathura_document_widget_get_rotation(zathura->ui.document_widget);
   const zathura_adjust_mode_t adjust_mode = zathura_document_widget_get_adjust_mode(zathura->ui.document_widget);
 
+  // The position in the page stays valid if the number of pages changes.
+  const unsigned int previous_count = zathura_document_get_number_of_pages(zathura->document);
+  double page_position_y            = -1;
+  zathura_document_widget_get_page_relative_position(zathura->ui.document_widget, NULL, &page_position_y);
+
   document_widget_mode_t layout_mode;
   g_object_get(zathura->ui.document_widget, "layout-mode", &layout_mode, NULL);
 
@@ -1166,7 +1171,11 @@ static void document_replacement_ready(ZathuraDocumentWidget* widget, zathura_t*
   girara_setting_get(zathura->ui.session, "open-first-page", &always_first_page);
   if (!always_first_page) {
     const unsigned int count = zathura_document_get_number_of_pages(zathura->document);
-    const double target_y    = page < count ? position_y : -1;
+    double target_y          = page < count ? position_y : -1;
+    if (page < count && count != previous_count) {
+      target_y = page_position_y;
+      zathura_document_widget_page_position_to_document(widget, page, NULL, &target_y);
+    }
     page_set(zathura, MIN(page, count - 1), position_x, target_y, false);
     if (zathura_document_widget_mode_change_pending(widget)) {
       // Complete the mode transition before restoring its page-local scroll position.
@@ -1350,6 +1359,10 @@ bool document_open(zathura_t* zathura, const char* path, const char* uri, const 
     girara_setting_get(zathura->ui.session, "pages-per-row", &pages_per_row);
   }
 
+  if (!file_info.page_right_to_left) {
+    girara_setting_get(zathura->ui.session, "page-right-to-left", &file_info.page_right_to_left);
+  }
+
   // Read first_page_column list
   if (!first_page_column_list || *first_page_column_list == '\0') {
     g_clear_pointer(&first_page_column_list, g_free);
@@ -1395,6 +1408,7 @@ bool document_open(zathura_t* zathura, const char* path, const char* uri, const 
   if (file_info.current_page == page && (file_info.position_x != 0 || file_info.position_y != 0)) {
     position_x = file_info.position_x;
     position_y = file_info.position_y;
+    zathura_document_widget_resolve_stored_position(widget, page, &position_x, &position_y);
   }
   zathura_document_widget_set_position(widget, position_x, position_y);
   bool show_signature_information = false;
@@ -1580,10 +1594,9 @@ zathura_fileinfo_t zathura_get_fileinfo(zathura_t* zathura) {
       .pages_per_row          = zathura_document_widget_get_pages_per_row(document_widget),
       .first_page_column_list = NULL,
       .page_right_to_left     = false,
-      .position_x             = zathura_document_widget_get_position_x(document_widget),
-      .position_y             = zathura_document_widget_get_position_y(document_widget),
   };
 
+  zathura_document_widget_get_stored_position(document_widget, &file_info.position_x, &file_info.position_y);
   girara_setting_get(zathura->ui.session, "first-page-column", &file_info.first_page_column_list);
   gboolean right_to_left = false;
   g_object_get(document_widget, "pages-right-to-left", &right_to_left, NULL);
@@ -1613,7 +1626,6 @@ static void save_fileinfo_to_db(zathura_t* zathura) {
 // Stop active rendering and preloading and cancel pending initial-render and search work.
 static void document_stop(zathura_t* zathura) {
   g_clear_handle_id(&zathura->sync.reload_search_source, g_source_remove);
-  zathura->ui.inputbar_adjust_mode = ZATHURA_ADJUST_NONE;
 
   zathura_visual_reset(zathura);
 
@@ -1667,6 +1679,7 @@ bool document_close(zathura_t* zathura, bool keep_monitor) {
   /* store file information */
   save_fileinfo_to_db(zathura);
   document_stop(zathura);
+  zathura->ui.inputbar_adjust_mode = ZATHURA_ADJUST_NONE;
   if (!keep_monitor) {
     /* remove monitor */
     g_clear_object(&zathura->file_monitor.monitor);
@@ -1723,12 +1736,6 @@ bool page_set(zathura_t* zathura, unsigned int page_id, double position_x, doubl
   zathura_document_widget_set_current_page_number(zathura->ui.document_widget, page_id);
   zathura_document_widget_update_mode(ZATHURA_DOCUMENT_WIDGET(zathura->ui.document_widget));
 
-  bool continuous_hist_save = false;
-  girara_setting_get(zathura->ui.session, "continuous-hist-save", &continuous_hist_save);
-  if (continuous_hist_save) {
-    save_fileinfo_to_db(zathura);
-  }
-
   // convert page-relative positions to document-relative positions
   ZathuraDocumentWidget* widget = zathura->ui.document_widget;
   if (page_relative && (position_x >= 0 || position_y >= 0)) {
@@ -1739,7 +1746,22 @@ bool page_set(zathura_t* zathura, unsigned int page_id, double position_x, doubl
   /* moving the view selects the page at the view center which can differ from the selected page */
   zathura_document_widget_set_current_page_number(widget, page_id);
   statusbar_page_number_update(zathura);
+
+  bool continuous_hist_save = false;
+  girara_setting_get(zathura->ui.session, "continuous-hist-save", &continuous_hist_save);
+  if (continuous_hist_save) {
+    save_fileinfo_to_db(zathura);
+  }
   return ret;
+}
+
+bool page_set_stored(zathura_t* zathura, unsigned int page_id, double position_x, double position_y) {
+  if (!zathura_has_document(zathura)) {
+    return false;
+  }
+
+  zathura_document_widget_resolve_stored_position(zathura->ui.document_widget, page_id, &position_x, &position_y);
+  return page_set(zathura, page_id, position_x, position_y, false);
 }
 
 void statusbar_page_number_update(zathura_t* zathura) {

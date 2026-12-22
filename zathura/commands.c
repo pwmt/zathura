@@ -144,7 +144,7 @@ bool cmd_bookmark_open(girara_session_t* session, girara_list_t* argument_list) 
 
   zathura_jumplist_add(zathura);
   const bool has_position = bookmark->x != DBL_MIN && bookmark->y != DBL_MIN;
-  page_set(zathura, bookmark->page - 1, has_position ? bookmark->x : -1, has_position ? bookmark->y : -1, false);
+  page_set_stored(zathura, bookmark->page - 1, has_position ? bookmark->x : -1, has_position ? bookmark->y : -1);
   zathura_jumplist_add(zathura);
 
   return true;

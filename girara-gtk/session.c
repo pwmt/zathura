@@ -555,7 +555,10 @@ bool girara_set_view(girara_session_t* session, GtkWidget* widget) {
 
   gtk_widget_set_visible(widget, true);
   gtk_stack_set_visible_child(GTK_STACK(session->gtk.view), widget);
-  girara_focus_view(session);
+  /* keep the focus while the user is typing */
+  if (!(gtk_widget_get_state_flags(GTK_WIDGET(girara_get_active_entry(session))) & GTK_STATE_FLAG_FOCUS_WITHIN)) {
+    girara_focus_view(session);
+  }
 
   return true;
 }

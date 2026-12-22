@@ -659,6 +659,28 @@ girara_list_t* flatten_rectangles(girara_list_t* rectangles) {
   return new_rectangles;
 }
 
+void document_center_rectangle(zathura_t* zathura, unsigned int page_id, zathura_rectangle_t rectangle) {
+  g_return_if_fail(zathura_has_document(zathura));
+
+  ZathuraDocumentWidget* widget = zathura->ui.document_widget;
+  zathura_page_t* page          = zathura_document_get_page(zathura->document, page_id);
+
+  unsigned int page_height = 0;
+  unsigned int page_width  = 0;
+  page_calc_height_width(widget, page, &page_height, &page_width, true);
+  rectangle = zathura_page_widget_recalc_rectangle(zathura_document_widget_ensure_page(widget, page_id), rectangle);
+
+  bool search_hadjust = true;
+  girara_setting_get(zathura->ui.session, "search-hadjust", &search_hadjust);
+
+  const double pos_x = search_hadjust ? (rectangle.x1 + rectangle.x2) / 2 / page_width : 0.5;
+  const double pos_y = (rectangle.y1 + rectangle.y2) / 2 / page_height;
+
+  zathura_jumplist_add(zathura);
+  page_set(zathura, page_id, pos_x, pos_y, true);
+  zathura_jumplist_add(zathura);
+}
+
 bool search_document(zathura_t* zathura, girara_argument_t* argument, bool disable_notify) {
   g_return_val_if_fail(argument != NULL, false);
   g_return_val_if_fail(zathura->document != NULL, false);
@@ -754,45 +776,8 @@ bool search_document(zathura_t* zathura, girara_argument_t* argument, bool disab
     g_object_set(obj_page_widget, "search-current", target_idx, NULL);
     g_object_get(obj_page_widget, "search-results", &results, NULL);
 
-    /* Need to adjust rectangle to page scale and orientation */
-    zathura_rectangle_t* rect     = girara_list_nth(results, target_idx);
-    zathura_rectangle_t rectangle = zathura_page_widget_recalc_rectangle(
-        zathura_document_widget_ensure_page(zathura->ui.document_widget, zathura_page_get_index(target_page)), *rect);
-
-    bool search_hadjust = true;
-    girara_setting_get(session, "search-hadjust", &search_hadjust);
-
-    /* compute the position of the center of the page */
-    double pos_x = 0;
-    double pos_y = 0;
-    page_number_to_position(zathura->ui.document_widget, zathura_page_get_index(target_page), 0.5, 0.5, &pos_x, &pos_y);
-
-    /* correction to center the current result                          */
-    /* NOTE: rectangle is in viewport units, already scaled and rotated */
-    unsigned int cell_height = 0;
-    unsigned int cell_width  = 0;
-    zathura_document_widget_get_cell_size(ZATHURA_DOCUMENT_WIDGET(zathura->ui.document_widget),
-                                          zathura_page_get_index(target_page), &cell_height, &cell_width);
-
-    unsigned int doc_height = 0;
-    unsigned int doc_width  = 0;
-    zathura_document_widget_get_document_size(ZATHURA_DOCUMENT_WIDGET(zathura->ui.document_widget), &doc_height,
-                                              &doc_width);
-
-    /* compute the center of the rectangle, which will be aligned to the center
-       of the viewport */
-    const double center_y = (rectangle.y1 + rectangle.y2) / 2;
-    pos_y += (center_y - (double)cell_height / 2) / (double)doc_height;
-
-    if (search_hadjust == true) {
-      const double center_x = (rectangle.x1 + rectangle.x2) / 2;
-      pos_x += (center_x - (double)cell_width / 2) / (double)doc_width;
-    }
-
-    /* move to position */
-    zathura_jumplist_add(zathura);
-    position_set(zathura, pos_x, pos_y);
-    zathura_jumplist_add(zathura);
+    document_center_rectangle(zathura, zathura_page_get_index(target_page),
+                              *(zathura_rectangle_t*)girara_list_nth(results, target_idx));
 
     unsigned int current_page_number = zathura_document_widget_get_current_page_number(zathura->ui.document_widget);
     zathura_set_current_search_result_previous_pages(zathura, current_page_number);
