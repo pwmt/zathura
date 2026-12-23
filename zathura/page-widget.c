@@ -22,11 +22,12 @@
 #include "document-widget.h"
 
 typedef struct zathura_page_widget_private_s {
-  ZathuraDocumentWidget* document_widget; /**< Weak reference to the owning view */
-  zathura_page_t* page;                   /**< Page object */
-  zathura_t* zathura;                     /**< Zathura object */
-  cairo_surface_t* surface;               /**< Cairo surface */
-  cairo_surface_t* thumbnail;             /**< Cairo surface */
+  ZathuraDocumentWidget* document_widget;        /**< Weak reference to the owning view */
+  zathura_page_t* page;                          /**< Page object */
+  zathura_t* zathura;                            /**< Zathura object */
+  GdkTexture* texture;                           /**< Prepared page pixels */
+  GdkTexture* thumbnail;                         /**< Prepared fallback pixels */
+  zathura_device_factors_t texture_device_scale; /**< Device scale used to render the texture */
   ZathuraRenderer* renderer;
   ZathuraRenderRequest* render_request; /* Request object */
   unsigned int rotate;                  /**< Additional view rotation */
@@ -110,7 +111,7 @@ static void cb_update_surface(ZathuraRenderRequest* request, cairo_surface_t* su
 static void cb_render_failed(ZathuraRenderRequest* request, ZathuraPageWidget* widget);
 static void cb_cache_added(ZathuraRenderRequest* request, void* data);
 static void cb_cache_invalidated(ZathuraRenderRequest* request, void* data);
-static bool surface_small_enough(cairo_surface_t* surface, size_t max_size, cairo_surface_t* old);
+static bool surface_small_enough(cairo_surface_t* surface, size_t max_size, GdkTexture* old);
 static cairo_surface_t* draw_thumbnail_image(cairo_surface_t* surface, size_t max_size);
 
 enum properties_e {
@@ -220,7 +221,7 @@ static void zathura_page_widget_init(ZathuraPageWidget* widget) {
   priv->document_widget          = NULL;
   priv->page                     = NULL;
   priv->zathura                  = NULL;
-  priv->surface                  = NULL;
+  priv->texture                  = NULL;
   priv->thumbnail                = NULL;
   priv->renderer                 = NULL;
   priv->render_request           = NULL;
@@ -331,6 +332,8 @@ static void zathura_page_widget_dispose(GObject* object) {
 
   g_clear_object(&priv->render_request);
   g_clear_object(&priv->renderer);
+  g_clear_object(&priv->texture);
+  g_clear_object(&priv->thumbnail);
   g_clear_pointer(&priv->image_popover, gtk_widget_unparent);
   g_clear_object(&priv->image_actions);
 
@@ -341,8 +344,6 @@ static void zathura_page_widget_finalize(GObject* object) {
   ZathuraPageWidget* widget      = ZATHURA_PAGE_WIDGET(object);
   ZathuraPageWidgetPrivate* priv = zathura_page_widget_get_instance_private(widget);
 
-  cairo_surface_destroy(priv->surface);
-  cairo_surface_destroy(priv->thumbnail);
   girara_list_free(priv->search.list);
   girara_list_free(priv->links.list);
   girara_list_free(priv->signatures.list);
@@ -555,7 +556,7 @@ static void snapshot_overlays(GtkWidget* widget, GtkSnapshot* snapshot, ZathuraP
     layout = gtk_widget_create_pango_layout(widget, NULL);
   }
 
-    /* draw links */
+  // draw links
   if (priv->links.draw && priv->links.n != 0) {
     snapshot_set_label_font(widget, layout, zathura);
 
@@ -579,7 +580,7 @@ static void snapshot_overlays(GtkWidget* widget, GtkSnapshot* snapshot, ZathuraP
     pango_layout_set_font_description(layout, NULL);
   }
 
-    /* draw signatures */
+  // draw signatures
   if (priv->signatures.draw && priv->signatures.list != NULL) {
     for (size_t idx = 0; idx != girara_list_size(priv->signatures.list); ++idx) {
       zathura_signature_info_t* signature = girara_list_nth(priv->signatures.list, idx);
@@ -633,6 +634,7 @@ static void snapshot_overlays(GtkWidget* widget, GtkSnapshot* snapshot, ZathuraP
     }
   }
 
+  // draw search results
   if (priv->search.list && priv->search.draw) {
     for (size_t idx = 0; idx != girara_list_size(priv->search.list); ++idx) {
       zathura_rectangle_t* rect = girara_list_nth(priv->search.list, idx);
@@ -663,6 +665,7 @@ static void snapshot_overlays(GtkWidget* widget, GtkSnapshot* snapshot, ZathuraP
                          &zathura->ui.colors.highlight_color);
     }
   }
+
   if (priv->visual.draw_caret) {
     zathura_rectangle_t rectangle =
         zathura_page_widget_recalc_rectangle(ZATHURA_PAGE_WIDGET(widget), priv->visual.caret);
@@ -670,6 +673,7 @@ static void snapshot_overlays(GtkWidget* widget, GtkSnapshot* snapshot, ZathuraP
     rectangle.x2 = rectangle.x1 + fmax(rectangle.x2 - rectangle.x1, 2.0);
     snapshot_rectangle(snapshot, rectangle, &zathura->ui.colors.visual_caret_color);
   }
+
   if (priv->visual.labels != NULL) {
     snapshot_set_label_font(widget, layout, zathura);
     for (size_t idx = 0; idx != girara_list_size(priv->visual.labels); ++idx) {
@@ -741,10 +745,11 @@ static void zathura_page_widget_snapshot(GtkWidget* widget, GtkSnapshot* snapsho
   const int height = gtk_widget_get_height(widget);
   gtk_snapshot_push_clip(snapshot, &GRAPHENE_RECT_INIT(0, 0, width, height));
 
-  cairo_surface_t* surface = priv->surface != NULL ? priv->surface : priv->thumbnail;
-  if (surface != NULL) {
-    const unsigned int rotation = (zathura_document_widget_get_rotation(priv->document_widget) + priv->rotate) % 360;
+  GdkTexture* texture = priv->texture ? priv->texture : priv->thumbnail;
+  if (texture) {
     gtk_snapshot_save(snapshot);
+
+    const unsigned int rotation = (zathura_document_widget_get_rotation(priv->document_widget) + priv->rotate) % 360;
     switch (rotation) {
     case 90:
       gtk_snapshot_translate(snapshot, &GRAPHENE_POINT_INIT(width, 0));
@@ -757,26 +762,14 @@ static void zathura_page_widget_snapshot(GtkWidget* widget, GtkSnapshot* snapsho
       break;
     }
     gtk_snapshot_rotate(snapshot, rotation);
-    const zathura_device_factors_t device = get_safe_device_factors(surface);
-    const double surface_width            = cairo_image_surface_get_width(surface) / device.x;
-    const double surface_height           = cairo_image_surface_get_height(surface) / device.y;
-    const double image_width              = priv->surface != NULL ? surface_width : (rotation % 180 ? height : width);
-    const double image_height             = priv->surface != NULL ? surface_height : (rotation % 180 ? width : height);
-    cairo_t* cr = gtk_snapshot_append_cairo(snapshot, &GRAPHENE_RECT_INIT(0, 0, image_width, image_height));
-    if (priv->surface == NULL) {
-      cairo_scale(cr, image_width / surface_width, image_height / surface_height);
-    }
-    cairo_set_source_surface(cr, surface, 0, 0);
-    if (priv->surface == NULL) {
-      cairo_pattern_set_extend(cairo_get_source(cr), CAIRO_EXTEND_PAD);
-      if (image_width < surface_width || image_height < surface_height) {
-        cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_FAST);
-      }
-    }
-    cairo_paint(cr);
-    cairo_destroy(cr);
+
+    const double image_width  = priv->texture != NULL ? gdk_texture_get_width(texture) / priv->texture_device_scale.x
+                                                      : (rotation % 180 ? height : width);
+    const double image_height = priv->texture != NULL ? gdk_texture_get_height(texture) / priv->texture_device_scale.y
+                                                      : (rotation % 180 ? width : height);
+    gtk_snapshot_append_texture(snapshot, texture, &GRAPHENE_RECT_INIT(0, 0, image_width, image_height));
     gtk_snapshot_restore(snapshot);
-    if (priv->surface) {
+    if (priv->texture) {
       snapshot_overlays(widget, snapshot, priv);
     }
   } else {
@@ -799,7 +792,7 @@ static void zathura_page_widget_redraw_canvas(ZathuraPageWidget* pageview) {
 /* small enough to make bilinear downscaling fast */
 #define THUMBNAIL_MAX_ZOOM 0.5
 
-static bool surface_small_enough(cairo_surface_t* surface, size_t max_size, cairo_surface_t* old) {
+static bool surface_small_enough(cairo_surface_t* surface, size_t max_size, GdkTexture* old) {
   if (cairo_surface_get_type(surface) != CAIRO_SURFACE_TYPE_IMAGE) {
     return true;
   }
@@ -812,8 +805,8 @@ static bool surface_small_enough(cairo_surface_t* surface, size_t max_size, cair
   }
 
   if (old) {
-    const unsigned int width_old  = cairo_image_surface_get_width(old);
-    const unsigned int height_old = cairo_image_surface_get_height(old);
+    const unsigned int width_old  = gdk_texture_get_width(old);
+    const unsigned int height_old = gdk_texture_get_height(old);
     const size_t old_size         = width_old * height_old;
     if (new_size < old_size && new_size >= old_size * THUMBNAIL_MAX_ZOOM * THUMBNAIL_MAX_ZOOM) {
       return false;
@@ -862,36 +855,37 @@ static cairo_surface_t* draw_thumbnail_image(cairo_surface_t* surface, size_t ma
 
 void zathura_page_widget_update_surface(ZathuraPageWidget* widget, cairo_surface_t* surface, bool keep_thumbnail) {
   ZathuraPageWidgetPrivate* priv = zathura_page_widget_get_instance_private(widget);
-  unsigned int thumbnail_size    = 0;
+
+  unsigned int thumbnail_size = 0;
   girara_setting_get(priv->zathura->ui.session, "page-thumbnail-size", &thumbnail_size);
-  if (thumbnail_size == 0) {
+  if (!thumbnail_size) {
     thumbnail_size = ZATHURA_PAGE_THUMBNAIL_DEFAULT_SIZE;
   }
-  bool new_render = (priv->surface == NULL && priv->thumbnail == NULL);
-  /* Take a reference before dropping the old surface, which may be the same object. */
-  if (surface != NULL) {
-    cairo_surface_reference(surface);
-  }
 
-  if (priv->surface != NULL) {
-    cairo_surface_destroy(priv->surface);
-    priv->surface = NULL;
-  }
-  if (surface != NULL) {
-    priv->surface = surface;
+  bool new_render = (priv->texture == NULL && priv->thumbnail == NULL);
+  g_clear_object(&priv->texture);
+
+  if (surface) {
+    // TODO: Consider rendering directly into a cached GskCairoNode instead of
+    // converting image surfaces to textures.  Recoloring and plugins not
+    // directly supporting rendering to ciaro would still require a temporary
+    // image surface.
+    priv->texture              = texture_from_surface(surface);
+    priv->texture_device_scale = get_safe_device_factors(surface);
 
     if (surface_small_enough(surface, thumbnail_size, priv->thumbnail)) {
-      if (priv->thumbnail != NULL) {
-        cairo_surface_destroy(priv->thumbnail);
-      }
-      priv->thumbnail = cairo_surface_reference(surface);
+      g_set_object(&priv->thumbnail, priv->texture);
     } else if (new_render) {
-      priv->thumbnail = draw_thumbnail_image(surface, thumbnail_size);
+      cairo_surface_t* thumbnail = draw_thumbnail_image(surface, thumbnail_size);
+      if (thumbnail != NULL) {
+        priv->thumbnail = texture_from_surface(thumbnail);
+        cairo_surface_destroy(thumbnail);
+      }
     }
-  } else if (!keep_thumbnail && priv->thumbnail != NULL) {
-    cairo_surface_destroy(priv->thumbnail);
-    priv->thumbnail = NULL;
+  } else if (!keep_thumbnail) {
+    g_clear_object(&priv->thumbnail);
   }
+
   /* GTK keeps the last drawing until the next redraw, also when the surface was dropped */
   zathura_page_widget_redraw_canvas(widget);
 }
@@ -1460,7 +1454,7 @@ void zathura_page_widget_update_view_time(ZathuraPageWidget* widget) {
   if (page_widget_is_visible(widget) == true) {
     zathura_render_request_update_view_time(priv->render_request);
   }
-  if (priv->surface == NULL && !page_widget_render_held(widget)) {
+  if (priv->texture == NULL && !page_widget_render_held(widget)) {
     /* Prioritize smaller zoom jobs, as the larger ones may be superseded again. */
     int width = 0, height = 0;
     gtk_widget_get_size_request(GTK_WIDGET(widget), &width, &height);
@@ -1472,7 +1466,7 @@ void zathura_page_widget_update_view_time(ZathuraPageWidget* widget) {
 bool zathura_page_widget_have_surface(ZathuraPageWidget* widget) {
   g_return_val_if_fail(ZATHURA_IS_PAGE_WIDGET(widget), false);
   ZathuraPageWidgetPrivate* priv = zathura_page_widget_get_instance_private(widget);
-  return priv->surface != NULL;
+  return priv->texture != NULL;
 }
 
 void zathura_page_widget_abort_render_request(ZathuraPageWidget* widget) {
@@ -1500,8 +1494,7 @@ void zathura_page_widget_clear_thumbnail(ZathuraPageWidget* widget) {
   g_return_if_fail(widget);
   ZathuraPageWidgetPrivate* priv = zathura_page_widget_get_instance_private(widget);
 
-  cairo_surface_destroy(priv->thumbnail);
-  priv->thumbnail = NULL;
+  g_clear_object(&priv->thumbnail);
   zathura_page_widget_redraw_canvas(widget);
 }
 

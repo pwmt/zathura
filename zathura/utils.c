@@ -375,44 +375,63 @@ bool copy_image_to_selection(zathura_t* zathura, GdkTexture* texture) {
   return true;
 }
 
+static void release_texture_surface(gpointer data) {
+  cairo_surface_destroy(data);
+}
+
+G_DEFINE_AUTOPTR_CLEANUP_FUNC(cairo_surface_t, cairo_surface_destroy)
+
 GdkTexture* texture_from_surface(cairo_surface_t* surface) {
   g_return_val_if_fail(surface != NULL, NULL);
 
-  /* build a GdkTexture from the cairo image surface */
+  if (cairo_surface_status(surface) != CAIRO_STATUS_SUCCESS ||
+      cairo_surface_get_type(surface) != CAIRO_SURFACE_TYPE_IMAGE || cairo_image_surface_get_width(surface) <= 0 ||
+      cairo_image_surface_get_height(surface) <= 0) {
+    return NULL;
+  }
+
+  // Drawing must be complete before converting to a texture.
   cairo_surface_flush(surface);
-  cairo_surface_t* argb = cairo_surface_reference(surface);
-  if (cairo_image_surface_get_format(surface) != CAIRO_FORMAT_ARGB32) {
-    /* plugins commonly return RGB24; convert so the copy still works */
-    cairo_surface_destroy(argb);
-    argb = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, cairo_image_surface_get_width(surface),
-                                      cairo_image_surface_get_height(surface));
-    if (cairo_surface_status(argb) != CAIRO_STATUS_SUCCESS) {
-      cairo_surface_destroy(argb);
+
+  g_autoptr(cairo_surface_t) image  = cairo_surface_reference(surface);
+  const cairo_format_t cairo_format = cairo_image_surface_get_format(surface);
+  if (cairo_format != CAIRO_FORMAT_ARGB32 && cairo_format != CAIRO_FORMAT_RGB24) {
+    // Convert other formats
+    cairo_surface_destroy(image);
+    image = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, cairo_image_surface_get_width(surface),
+                                       cairo_image_surface_get_height(surface));
+    if (cairo_surface_status(image) != CAIRO_STATUS_SUCCESS) {
       return NULL;
     }
-    cairo_t* cr = cairo_create(argb);
+
+    double scale_x = 1;
+    double scale_y = 1;
+    cairo_surface_get_device_scale(surface, &scale_x, &scale_y);
+    cairo_surface_set_device_scale(image, scale_x, scale_y);
+
+    cairo_t* cr = cairo_create(image);
     cairo_set_source_surface(cr, surface, 0, 0);
     cairo_paint(cr);
     cairo_destroy(cr);
-    cairo_surface_flush(argb);
+    cairo_surface_flush(image);
   }
 
-  const int width      = cairo_image_surface_get_width(argb);
-  const int height     = cairo_image_surface_get_height(argb);
-  const int stride     = cairo_image_surface_get_stride(argb);
-  const guchar* pixels = cairo_image_surface_get_data(argb);
+  const int width      = cairo_image_surface_get_width(image);
+  const int height     = cairo_image_surface_get_height(image);
+  const int stride     = cairo_image_surface_get_stride(image);
+  const guchar* pixels = cairo_image_surface_get_data(image);
   /* cairo native-endian ARGB32 maps to b8g8r8a8 on little endian and a8r8g8b8 on big endian */
 #if G_BYTE_ORDER == G_LITTLE_ENDIAN
-  const GdkMemoryFormat format = GDK_MEMORY_B8G8R8A8_PREMULTIPLIED;
+  const GdkMemoryFormat format =
+      cairo_format == CAIRO_FORMAT_RGB24 ? GDK_MEMORY_B8G8R8X8 : GDK_MEMORY_B8G8R8A8_PREMULTIPLIED;
 #else
-  const GdkMemoryFormat format = GDK_MEMORY_A8R8G8B8_PREMULTIPLIED;
+  const GdkMemoryFormat format =
+      cairo_format == CAIRO_FORMAT_RGB24 ? GDK_MEMORY_X8R8G8B8 : GDK_MEMORY_A8R8G8B8_PREMULTIPLIED;
 #endif
-  GBytes* bytes       = g_bytes_new(pixels, (gsize)stride * (gsize)height);
-  GdkTexture* texture = gdk_memory_texture_new(width, height, format, bytes, (gsize)stride);
-  g_bytes_unref(bytes);
-  cairo_surface_destroy(argb);
-
-  return texture;
+  /* Transfer our surface reference to the bytes so its pixels stay alive. */
+  g_autoptr(GBytes) bytes = g_bytes_new_with_free_func(pixels, (gsize)stride * (gsize)height, release_texture_surface,
+                                                       g_steal_pointer(&image));
+  return gdk_memory_texture_new(width, height, format, bytes, (gsize)stride);
 }
 
 static char* write_first_page_column_list(unsigned int* first_page_columns, unsigned int size) {
