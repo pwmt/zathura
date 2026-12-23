@@ -227,22 +227,18 @@ void girara_completion_clear(girara_session_t* session) {
 static void completion_view_selected(GObject* UNUSED(object), GParamSpec* UNUSED(pspec), girara_session_t* session) {
   girara_session_private_t* priv = session->private_data;
 
-  const unsigned int selected = gtk_single_selection_get_selected(priv->completion.view_selection);
-  if (selected == GTK_INVALID_LIST_POSITION) {
-    return;
-  }
-
   GiraraCompletionItem* item = gtk_single_selection_get_selected_item(priv->completion.view_selection);
-  if (!item->group) {
-    const unsigned int offset = gtk_slice_list_model_get_offset(priv->completion.visible_model);
-    gtk_single_selection_set_selected(priv->completion.selection, offset + selected);
+  unsigned int position      = 0;
+  if (item && !item->group && g_list_store_find(priv->completion.model, item, &position)) {
+    gtk_single_selection_set_selected(priv->completion.selection, position);
   }
 }
 
 static void completion_update_view(girara_session_t* session) {
   girara_session_private_t* priv = session->private_data;
+  GListModel* model              = G_LIST_MODEL(priv->completion.model);
   const unsigned int position    = gtk_single_selection_get_selected(priv->completion.selection);
-  const unsigned int total       = g_list_model_get_n_items(G_LIST_MODEL(priv->completion.model));
+  const unsigned int total       = g_list_model_get_n_items(model);
 
   unsigned int max_items = 15;
   girara_setting_get(session, "n-completion-items", &max_items);
@@ -250,11 +246,25 @@ static void completion_update_view(girara_session_t* session) {
   const unsigned int size   = MIN(total, max_items);
   const unsigned int offset = size ? MIN(position > size / 2 ? position - size / 2 : 0, total - size) : 0;
 
-  /* Moving the slice changes its local selection; only the final selection should
-   * be mapped back to the complete model. */
+  unsigned int heading = GTK_INVALID_LIST_POSITION;
+  for (unsigned int i = 0; i < position; ++i) {
+    g_autoptr(GObject) item = g_list_model_get_item(model, i);
+    if (GIRARA_COMPLETION_ITEM(item)->group) {
+      heading = i;
+    }
+  }
+
+  /* The first row shows the heading of the current group if the heading is further up. */
+  const unsigned int first  = offset < position ? MIN(heading, offset) : offset;
+  g_autoptr(GPtrArray) rows = g_ptr_array_new_with_free_func(g_object_unref);
+  for (unsigned int i = offset; i < offset + size; ++i) {
+    g_ptr_array_add(rows, g_list_model_get_item(model, i == offset ? first : i));
+  }
+
+  /* Only the final selection should be mapped back to the complete model. */
   g_signal_handlers_block_matched(priv->completion.view_selection, G_SIGNAL_MATCH_DATA, 0, 0, NULL, NULL, session);
-  gtk_slice_list_model_set_size(priv->completion.visible_model, size);
-  gtk_slice_list_model_set_offset(priv->completion.visible_model, offset);
+  g_list_store_splice(priv->completion.visible_model, 0,
+                      g_list_model_get_n_items(G_LIST_MODEL(priv->completion.visible_model)), rows->pdata, rows->len);
   gtk_single_selection_set_selected(priv->completion.view_selection,
                                     size ? position - offset : GTK_INVALID_LIST_POSITION);
   g_signal_handlers_unblock_matched(priv->completion.view_selection, G_SIGNAL_MATCH_DATA, 0, 0, NULL, NULL, session);
@@ -298,7 +308,7 @@ static void completion_view_create(girara_session_t* session) {
   gtk_single_selection_set_can_unselect(priv->completion.selection, TRUE);
   gtk_single_selection_set_selected(priv->completion.selection, GTK_INVALID_LIST_POSITION);
 
-  priv->completion.visible_model = gtk_slice_list_model_new(G_LIST_MODEL(g_object_ref(priv->completion.model)), 0, 0);
+  priv->completion.visible_model = g_list_store_new(GIRARA_COMPLETION_ITEM_TYPE);
   priv->completion.view_selection =
       gtk_single_selection_new(G_LIST_MODEL(g_object_ref(priv->completion.visible_model)));
   gtk_single_selection_set_autoselect(priv->completion.view_selection, FALSE);
