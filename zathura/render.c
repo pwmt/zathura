@@ -927,16 +927,14 @@ cairo_surface_t* zathura_renderer_render_page(ZathuraRenderer* renderer, zathura
   page_width *= device_scale;
   page_height *= device_scale;
 
-  const cairo_format_t format = priv->recolor.enabled ? CAIRO_FORMAT_ARGB32 : CAIRO_FORMAT_RGB24;
-  cairo_surface_t* surface    = cairo_image_surface_create(format, page_width, page_height);
+  const cairo_format_t format        = priv->recolor.enabled ? CAIRO_FORMAT_ARGB32 : CAIRO_FORMAT_RGB24;
+  g_autoptr(cairo_surface_t) surface = cairo_image_surface_create(format, page_width, page_height);
   cairo_surface_set_device_scale(surface, device_scale, device_scale);
   if (cairo_surface_status(surface) != CAIRO_STATUS_SUCCESS) {
-    cairo_surface_destroy(surface);
     return NULL;
   }
 
   if (render_to_cairo_surface(surface, page, real_scale) != true) {
-    cairo_surface_destroy(surface);
     return NULL;
   }
 
@@ -944,7 +942,7 @@ cairo_surface_t* zathura_renderer_render_page(ZathuraRenderer* renderer, zathura
     recolor(priv, page, page_width, page_height, surface, device_scale, real_scale);
   }
 
-  return surface;
+  return g_steal_pointer(&surface);
 }
 
 static void render_job(void* data, void* user_data) {
