@@ -224,7 +224,10 @@ girara_list_t* zathura_page_search_text(zathura_page_t* page, const char* text, 
     return NULL;
   }
 
-  return functions->page_search_text(page, page->data, text, error);
+  zathura_document_lock(page->document);
+  girara_list_t* results = functions->page_search_text(page, page->data, text, error);
+  zathura_document_unlock(page->document);
+  return results;
 }
 
 girara_list_t* zathura_page_links_get(zathura_page_t* page, zathura_error_t* error) {
@@ -244,7 +247,10 @@ girara_list_t* zathura_page_links_get(zathura_page_t* page, zathura_error_t* err
     return NULL;
   }
 
-  return functions->page_links_get(page, page->data, error);
+  zathura_document_lock(page->document);
+  girara_list_t* links = functions->page_links_get(page, page->data, error);
+  zathura_document_unlock(page->document);
+  return links;
 }
 
 zathura_error_t zathura_page_links_free(girara_list_t* UNUSED(list)) {
@@ -264,7 +270,10 @@ girara_list_t* zathura_page_form_fields_get(zathura_page_t* page, zathura_error_
     return NULL;
   }
 
-  return functions->page_form_fields_get(page, page->data, error);
+  zathura_document_lock(page->document);
+  girara_list_t* form_fields = functions->page_form_fields_get(page, page->data, error);
+  zathura_document_unlock(page->document);
+  return form_fields;
 }
 
 zathura_error_t zathura_page_form_fields_free(girara_list_t* UNUSED(list)) {
@@ -288,7 +297,10 @@ girara_list_t* zathura_page_images_get(zathura_page_t* page, zathura_error_t* er
     return NULL;
   }
 
-  return functions->page_images_get(page, page->data, error);
+  zathura_document_lock(page->document);
+  girara_list_t* images = functions->page_images_get(page, page->data, error);
+  zathura_document_unlock(page->document);
+  return images;
 }
 
 cairo_surface_t* zathura_page_image_get_cairo(zathura_page_t* page, zathura_image_t* image, zathura_error_t* error) {
@@ -304,7 +316,10 @@ cairo_surface_t* zathura_page_image_get_cairo(zathura_page_t* page, zathura_imag
     return NULL;
   }
 
-  return functions->page_image_get_cairo(page, page->data, image, error);
+  zathura_document_lock(page->document);
+  cairo_surface_t* surface = functions->page_image_get_cairo(page, page->data, image, error);
+  zathura_document_unlock(page->document);
+  return surface;
 }
 
 char* zathura_page_get_text(zathura_page_t* page, zathura_rectangle_t rectangle, zathura_error_t* error) {
@@ -324,7 +339,10 @@ char* zathura_page_get_text(zathura_page_t* page, zathura_rectangle_t rectangle,
     return NULL;
   }
 
-  return functions->page_get_text(page, page->data, rectangle, error);
+  zathura_document_lock(page->document);
+  char* text = functions->page_get_text(page, page->data, rectangle, error);
+  zathura_document_unlock(page->document);
+  return text;
 }
 
 girara_list_t* zathura_page_get_selection(zathura_page_t* page, zathura_rectangle_t rectangle, zathura_error_t* error) {
@@ -344,7 +362,10 @@ girara_list_t* zathura_page_get_selection(zathura_page_t* page, zathura_rectangl
     return NULL;
   }
 
-  return functions->page_get_selection(page, page->data, rectangle, error);
+  zathura_document_lock(page->document);
+  girara_list_t* selection = functions->page_get_selection(page, page->data, rectangle, error);
+  zathura_document_unlock(page->document);
+  return selection;
 }
 
 const zathura_text_layout_t* zathura_page_get_text_layout(zathura_page_t* page, zathura_error_t* error) {
@@ -374,7 +395,9 @@ const zathura_text_layout_t* zathura_page_get_text_layout(zathura_page_t* page, 
     return NULL;
   }
 
+  zathura_document_lock(page->document);
   const zathura_error_t ret = functions->page_get_text_layout(page, page->data, layout);
+  zathura_document_unlock(page->document);
   if (ret != ZATHURA_ERROR_OK) {
     zathura_check_set_error(error, ret);
     zathura_text_layout_free(layout);
@@ -453,7 +476,9 @@ girara_list_t* zathura_page_get_signatures(zathura_page_t* page, zathura_error_t
     return NULL;
   }
 
+  zathura_document_lock(page->document);
   g_autoptr(girara_list_t) ret = functions->page_get_signatures(page, page->data, &e);
+  zathura_document_unlock(page->document);
   if (e != ZATHURA_ERROR_OK) {
     zathura_check_set_error(error, e);
     return NULL;

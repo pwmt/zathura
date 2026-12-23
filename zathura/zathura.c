@@ -1118,9 +1118,7 @@ static void document_replacement_ready(ZathuraDocumentWidget* widget, zathura_t*
   zathura_document_widget_get_page_relative_position(zathura->ui.document_widget, NULL, &page_position_y);
 
   document_widget_mode_t layout_mode;
-  gboolean page_right_to_left = FALSE;
-  g_object_get(zathura->ui.document_widget, "layout-mode", &layout_mode, "pages-right-to-left", &page_right_to_left,
-               NULL);
+  g_object_get(zathura->ui.document_widget, "layout-mode", &layout_mode, NULL);
 
   document_view_install(zathura, &replacement->view, g_steal_pointer(&replacement->monitor),
                         g_steal_pointer(&replacement->password), true);
@@ -1151,6 +1149,8 @@ static void document_replacement_ready(ZathuraDocumentWidget* widget, zathura_t*
   girara_setting_get(zathura->ui.session, "first-page-column", &first_page_column_list);
   const unsigned int first_page_column = find_first_page_column(first_page_column_list, pages_per_row);
 
+  bool page_right_to_left = false;
+  girara_setting_get(zathura->ui.session, "page-right-to-left", &page_right_to_left);
   gboolean widget_right_to_left = FALSE;
   g_object_get(widget, "pages-right-to-left", &widget_right_to_left, NULL);
 
@@ -1174,14 +1174,9 @@ static void document_replacement_ready(ZathuraDocumentWidget* widget, zathura_t*
     double target_y          = page < count ? position_y : -1;
     if (page < count && count != previous_count) {
       target_y = page_position_y;
-      zathura_document_widget_page_position_to_document(widget, page, NULL, &target_y);
+      zathura_document_widget_page_position_to_document(widget, page, NULL, target_y >= 0 ? &target_y : NULL);
     }
     page_set(zathura, MIN(page, count - 1), position_x, target_y, false);
-    if (zathura_document_widget_mode_change_pending(widget)) {
-      // Complete the mode transition before restoring its page-local scroll position.
-      zathura_document_widget_set_position(widget, position_x, target_y);
-      refresh_view(zathura);
-    }
   }
   zathura_document_widget_update_visible_pages(widget);
 }
@@ -1360,7 +1355,7 @@ bool document_open(zathura_t* zathura, const char* path, const char* uri, const 
     girara_setting_get(zathura->ui.session, "pages-per-row", &pages_per_row);
   }
 
-  if (!file_info.page_right_to_left) {
+  if (!known_file) {
     girara_setting_get(zathura->ui.session, "page-right-to-left", &file_info.page_right_to_left);
   }
 
@@ -1481,6 +1476,7 @@ bool document_open(zathura_t* zathura, const char* path, const char* uri, const 
   zathura_document_t* active_document = g_steal_pointer(&zathura->document);
   girara_setting_set(zathura->ui.session, "pages-per-row", &pages_per_row);
   girara_setting_set(zathura->ui.session, "first-page-column", first_page_column_list);
+  girara_setting_set(zathura->ui.session, "page-right-to-left", &file_info.page_right_to_left);
   zathura->document = g_steal_pointer(&active_document);
 
   document_view_prepare(widget, view_width, view_height);
@@ -1757,6 +1753,14 @@ bool page_set(zathura_t* zathura, unsigned int page_id, double position_x, doubl
   return ret;
 }
 
+zathura_place_t place_get(zathura_t* zathura) {
+  ZathuraDocumentWidget* widget = zathura->ui.document_widget;
+
+  zathura_place_t place = {.page = zathura_document_widget_get_current_page_number(widget), .x = -1, .y = -1};
+  zathura_document_widget_get_page_relative_position(widget, &place.x, &place.y);
+  return place;
+}
+
 bool page_set_stored(zathura_t* zathura, unsigned int page_id, double position_x, double position_y) {
   if (!zathura_has_document(zathura)) {
     return false;
@@ -1818,13 +1822,6 @@ bool position_set(zathura_t* zathura, double position_x, double position_y) {
   zathura_document_t* document = zathura_get_document(zathura);
   if (document == NULL) {
     return false;
-  }
-
-  // FIXME: why do we end up here during mode changes?
-  // allocation will position the most recently selected page using the new layout.
-  if (zathura_document_widget_mode_change_pending(zathura->ui.document_widget)) {
-    girara_debug("Handling position change while processing page mode change.");
-    return true;
   }
 
   // Cancel current kinetic scrolling.

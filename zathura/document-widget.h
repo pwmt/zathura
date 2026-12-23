@@ -405,9 +405,6 @@ void zathura_document_widget_refresh_layout(ZathuraDocumentWidget* document);
 
 void zathura_document_widget_update_mode(ZathuraDocumentWidget* document);
 
-/** Whether a layout transition is waiting to restore the selected page during allocation. */
-bool zathura_document_widget_mode_change_pending(ZathuraDocumentWidget* document);
-
 /**
  * Calculate the position of each grid cell.
  * Required when any page size is changed.
@@ -602,8 +599,8 @@ double zathura_document_widget_get_position_y(ZathuraDocumentWidget* document);
  * Return the stored document position relative to the current page.
  *
  * @param document The document widget
- * @param position_x Optional output for the horizontal position
- * @param position_y Optional output for the vertical position
+ * @param position_x Optional output for the horizontal position, negative if the center is next to the page
+ * @param position_y Optional output for the vertical position, negative if the page is aligned in the view
  * @return true if page and layout dimensions are available; otherwise outputs are unchanged
  */
 bool zathura_document_widget_get_page_relative_position(ZathuraDocumentWidget* document, double* position_x,

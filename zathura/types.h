@@ -257,6 +257,15 @@ typedef struct zathura_jump_s {
 } zathura_jump_t;
 
 /**
+ * Place in a page at the center of the view. A negative coordinate stands for the default position of the page.
+ */
+typedef struct zathura_place_s {
+  unsigned int page;
+  double x;
+  double y;
+} zathura_place_t;
+
+/**
  * Create new index element
  *
  * @param title Title of the index element

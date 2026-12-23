@@ -226,23 +226,19 @@ void cb_page_layout_value_changed(girara_session_t* session, const char* name, g
   unsigned int page_h_padding = 1;
   girara_setting_get(zathura->ui.session, "page-h-padding", &page_h_padding);
 
+  bool page_right_to_left = false;
+  girara_setting_get(zathura->ui.session, "page-right-to-left", &page_right_to_left);
+
   ZathuraDocumentWidget* document_widget = ZATHURA_DOCUMENT_WIDGET(zathura->ui.document_widget);
+  const zathura_place_t place            = place_get(zathura);
   zathura_document_widget_set_page_layout(document_widget, page_v_padding, page_h_padding, pages_per_row,
                                           first_page_column);
 
-  /* the page order is stored per file, so other settings must not reset it */
-  if (g_strcmp0(name, "page-right-to-left") == 0) {
-    g_object_set(document_widget, "pages-right-to-left", *(const bool*)value, NULL);
-  }
-
+  g_object_set(document_widget, "pages-right-to-left", page_right_to_left, NULL);
   zathura_document_widget_refresh_layout(document_widget);
 
-  /* padding/column changes shift each page's relative position, so re-anchor on the current page;
-     otherwise its stale ratio leaves it off-screen and unrendered until the next manual scroll */
-  const unsigned int current_page = zathura_document_widget_get_current_page_number(zathura->ui.document_widget);
-  double anchor_x = 0.0, anchor_y = 0.0;
-  page_number_to_position(zathura->ui.document_widget, current_page, 0.5, 0.5, &anchor_x, &anchor_y);
-  position_set(zathura, anchor_x, anchor_y);
+  /* the new layout moves the pages, so go back to the same place */
+  page_set(zathura, place.page, place.x, place.y, true);
 }
 
 void cb_index_row_activated(GtkListView* view, guint position, void* data) {
@@ -356,32 +352,26 @@ static void cb_password_dialog_hide(GtkWidget* UNUSED(w), void* data) {
   zathura_password_dialog_info_free(data);
 }
 
-static void password_dialog_arm_hide(zathura_password_dialog_info_t* dialog) {
-  if (dialog == NULL || dialog->zathura == NULL || dialog->zathura->ui.session == NULL ||
-      dialog->zathura->ui.session->gtk.dialog == NULL) {
+static void open_password_dialog(zathura_password_dialog_info_t* dialog, const char* prompt) {
+  girara_session_t* session = dialog->zathura->ui.session;
+  /* only one dialog can be open */
+  if (session->gtk.dialog != NULL) {
+    zathura_password_dialog_info_free(dialog);
     return;
   }
-  g_signal_connect(dialog->zathura->ui.session->gtk.dialog, "hide", G_CALLBACK(cb_password_dialog_hide), dialog);
+
+  GiraraDialog* widget = girara_dialog(session, prompt, true);
+  g_signal_connect(widget, "hide", G_CALLBACK(cb_password_dialog_hide), dialog);
+  g_signal_connect(widget, "activate", G_CALLBACK(cb_password_dialog), dialog);
 }
 
 gboolean document_open_password_dialog(gpointer data) {
-  zathura_password_dialog_info_t* dialog = data;
-
-  GiraraDialog* widget = girara_dialog(dialog->zathura->ui.session, _("Enter password:"), true);
-  password_dialog_arm_hide(dialog);
-  g_signal_connect(widget, "activate", G_CALLBACK(cb_password_dialog), dialog);
+  open_password_dialog(data, _("Enter password:"));
   return FALSE;
 }
 
 gboolean document_open_wrong_password_dialog(gpointer data) {
-  zathura_password_dialog_info_t* dialog = data;
-
-  if (dialog != NULL) {
-    GiraraDialog* widget = girara_dialog(dialog->zathura->ui.session, "Incorrect password. Enter password:", true);
-    password_dialog_arm_hide(dialog);
-    g_signal_connect(widget, "activate", G_CALLBACK(cb_password_dialog), dialog);
-  }
-
+  open_password_dialog(data, "Incorrect password. Enter password:");
   return FALSE;
 }
 

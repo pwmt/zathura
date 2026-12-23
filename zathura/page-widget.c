@@ -1583,6 +1583,11 @@ void zathura_page_widget_abort_render_request(ZathuraPageWidget* widget) {
   ZathuraPageWidgetPrivate* priv = zathura_page_widget_get_instance_private(widget);
   zathura_render_request_abort(priv->render_request);
 
+  /* the render that replaces the thumbnail was aborted */
+  if (priv->thumbnail_outdated) {
+    zathura_page_widget_clear_thumbnail(widget);
+  }
+
   /* Make sure that if we are not cached and invisible, that there is no
    * surface.
    *
@@ -1607,6 +1612,7 @@ void zathura_page_widget_clear_thumbnail(ZathuraPageWidget* widget) {
   priv->thumbnail_outdated = page_widget_is_visible(widget);
   if (!priv->thumbnail_outdated) {
     g_clear_pointer(&priv->thumbnail, cairo_surface_destroy);
+    zathura_page_widget_redraw_canvas(widget);
   }
 }
 

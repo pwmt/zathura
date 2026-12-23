@@ -261,6 +261,8 @@ struct zathura_s {
       int pages;
       char* first_page_column_list;
       double zoom;
+      zathura_adjust_mode_t adjust_mode;
+      zathura_jump_t position;
       bool is_status_bar_visible;
       bool is_input_bar_visible;
       document_widget_mode_t layout_mode;
@@ -449,6 +451,14 @@ bool document_close(zathura_t* zathura, bool keep_monitor);
  * @return If no error occurred true, otherwise false, is returned.
  */
 bool page_set(zathura_t* zathura, unsigned int page_id, double position_x, double position_y, bool page_relative);
+
+/**
+ * Returns the place shown in the current page. It stays valid if the layout of the pages changes.
+ *
+ * @param zathura The zathura session
+ * @return The place to be used with page_set and page-relative positions
+ */
+zathura_place_t place_get(zathura_t* zathura);
 
 /**
  * Opens the page with the given number at a stored position
