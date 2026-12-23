@@ -132,13 +132,13 @@ static bool calculate_link_destination_view(const zathura_link_target_t* target,
   case ZATHURA_LINK_DESTINATION_FITBH:
   case ZATHURA_LINK_DESTINATION_FITBV:
   case ZATHURA_LINK_DESTINATION_FITR:
-    rectangle.x1 = target->left;
-    rectangle.y1 = target->top;
-    rectangle.x2 = target->right;
-    rectangle.y2 = target->bottom;
-    if (rectangle.x1 == -1 || rectangle.x2 == -1 || rectangle.y1 == -1 || rectangle.y2 == -1 ||
-        rectangle.x2 <= rectangle.x1 || rectangle.y2 <= rectangle.y1) {
-      return false;
+    // Use the page bounds where the target has no valid bounds.
+    rectangle.x1 = target->left != -1 ? target->left : 0;
+    rectangle.y1 = target->top != -1 ? target->top : 0;
+    rectangle.x2 = target->right != -1 ? target->right : width;
+    rectangle.y2 = target->bottom != -1 ? target->bottom : height;
+    if (rectangle.x2 <= rectangle.x1 || rectangle.y2 <= rectangle.y1) {
+      rectangle = (zathura_rectangle_t){.x1 = 0, .y1 = 0, .x2 = width, .y2 = height};
     }
     break;
   default:
@@ -317,17 +317,12 @@ static void link_goto_dest(zathura_t* zathura, const zathura_link_t* link) {
     center_y = view.y * scale;
   }
 
-  // convert to document ratios
+  // convert to document ratios, use the default position where the document fits into the view
   bool link_hadjust = true;
   girara_setting_get(zathura->ui.session, "link-hadjust", &link_hadjust);
 
-  double pos_x = -1;
-  if (link_hadjust) {
-    pos_x = (origin_x + center_x) / doc_width;
-  } else if (mode == DOCUMENT_WIDGET_SINGLE) {
-    pos_x = 0.5;
-  }
-  const double pos_y = (origin_y + center_y) / doc_height;
+  const double pos_x = link_hadjust && doc_width > view_width ? (origin_x + center_x) / doc_width : -1;
+  const double pos_y = doc_height > view_height ? (origin_y + center_y) / doc_height : -1;
 
   page_set(zathura, link->target.page_number, pos_x, pos_y, false);
   zathura_jumplist_add(zathura);

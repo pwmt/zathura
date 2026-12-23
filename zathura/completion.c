@@ -46,7 +46,7 @@ static girara_list_t* list_files(zathura_t* zathura, const char* current_path, c
     return NULL;
   }
 
-  g_autoptr(girara_list_t) res = girara_sorted_list_new_with_free(compare_case_insensitive, g_free);
+  g_autoptr(girara_list_t) res = girara_list_new_with_free(g_free);
 
   bool show_hidden = false;
   girara_setting_get(zathura->ui.session, "show-hidden", &show_hidden);
@@ -93,6 +93,7 @@ static girara_list_t* list_files(zathura_t* zathura, const char* current_path, c
       girara_debug("ignoring %s (file)", full_path);
     }
   }
+  girara_list_sort(res, compare_case_insensitive);
 
   if (girara_list_size(res) == 1) {
     char* path = girara_list_nth(res, 0);

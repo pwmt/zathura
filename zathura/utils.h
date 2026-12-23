@@ -199,6 +199,15 @@ bool parse_color(GdkRGBA* color, const char* str);
 girara_list_t* flatten_rectangles(girara_list_t* rectangles);
 
 /**
+ * Go to a page and center a rectangle of it in the view
+ *
+ * @param zathura The zathura instance
+ * @param page_id The page
+ * @param rectangle The rectangle in page coordinates
+ */
+void document_center_rectangle(zathura_t* zathura, unsigned int page_id, zathura_rectangle_t rectangle);
+
+/**
  * Search through the document for the latest search item
  *
  * @param zathura The zathura instance

@@ -101,7 +101,7 @@ struct zathura_visual_mouse_s {
   visual_drawn_t drawn;     /**< Pages with a drawn selection */
   double view_x;            /**< Last pointer position, relative to the view */
   double view_y;            /**< Last pointer position, relative to the view */
-  guint scroll_source;      /**< Source scrolling the view while the pointer is near its edge */
+  guint scroll_source;      /**< Source scrolling the view while the pointer is at its edge */
 };
 
 /* text that was just copied, drawn until a timeout */
@@ -2206,8 +2206,11 @@ void zathura_visual_jump(zathura_t* zathura) {
 
 /* Mouse selection over several pages */
 
-/* distance from the edge of the view in which dragging scrolls */
-static const double mouse_scroll_margin = 30;
+/* dragging scrolls at the edge of the view, the pointer stops one pixel before the edge of the screen */
+static const double mouse_scroll_margin = 2;
+
+/* smallest scroll step while dragging */
+static const double mouse_scroll_step = 10;
 
 /* the page widget under a point of the view, or the closest one */
 static ZathuraPageWidget* mouse_page_at(zathura_t* zathura, double view_x, double view_y, unsigned int* page_index,
@@ -2307,7 +2310,7 @@ static void mouse_stop_scrolling(zathura_visual_mouse_t* mouse) {
   g_clear_handle_id(&mouse->scroll_source, g_source_remove);
 }
 
-/* scroll while the pointer is near the top or bottom of the view, so that dragging reaches pages off screen */
+/* scroll while the pointer is at the top or bottom of the view, so that dragging reaches pages off screen */
 static gboolean mouse_scroll(gpointer data) {
   zathura_t* zathura            = data;
   zathura_visual_mouse_t* mouse = zathura->visual_mouse;
@@ -2326,7 +2329,8 @@ static gboolean mouse_scroll(gpointer data) {
   }
 
   GtkAdjustment* adjustment = gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(zathura->ui.view));
-  gtk_adjustment_set_value(adjustment, gtk_adjustment_get_value(adjustment) + CLAMP(delta, -60, 60) / 2);
+  const double step         = CLAMP(delta, -60, 60) / 2 + copysign(mouse_scroll_step, delta);
+  gtk_adjustment_set_value(adjustment, gtk_adjustment_get_value(adjustment) + step);
   mouse_update(zathura);
   return G_SOURCE_CONTINUE;
 }

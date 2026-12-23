@@ -289,28 +289,6 @@ void synctex_highlight_rects(zathura_t* zathura, unsigned int page, girara_list_
     return;
   }
 
-  bool search_hadjust = true;
-  girara_setting_get(zathura->ui.session, "search-hadjust", &search_hadjust);
-
-  /* compute the position of the center of the page */
-  double pos_x = 0;
-  double pos_y = 0;
-  page_number_to_position(zathura->ui.document_widget, page, 0.5, 0.5, &pos_x, &pos_y);
-
-  /* correction to center the current result                          */
-  /* NOTE: rectangle is in viewport units, already scaled and rotated */
-  unsigned int cell_height = 0;
-  unsigned int cell_width  = 0;
-  zathura_document_widget_get_cell_size(ZATHURA_DOCUMENT_WIDGET(zathura->ui.document_widget), page, &cell_height,
-                                        &cell_width);
-
-  unsigned int doc_height = 0;
-  unsigned int doc_width  = 0;
-  zathura_document_widget_get_document_size(ZATHURA_DOCUMENT_WIDGET(zathura->ui.document_widget), &doc_height,
-                                            &doc_width);
-
-  /* Need to adjust rectangle to page scale and orientation */
-  zathura_page_t* doc_page  = zathura_document_get_page(document, page);
   zathura_rectangle_t* rect = girara_list_nth(rect_list, 0);
   if (!rect) {
     girara_debug("List of rectangles is broken. Jumping to page %u.", page);
@@ -318,24 +296,7 @@ void synctex_highlight_rects(zathura_t* zathura, unsigned int page, girara_list_
     return;
   }
 
-  zathura_rectangle_t rectangle = zathura_page_widget_recalc_rectangle(
-      zathura_document_widget_ensure_page(zathura->ui.document_widget, zathura_page_get_index(doc_page)), *rect);
-
-  /* compute the center of the rectangle, which will be aligned to the center
-     of the viewport */
-
-  const double center_y = (rectangle.y1 + rectangle.y2) / 2;
-  pos_y += (center_y - (double)cell_height / 2) / (double)doc_height;
-  if (search_hadjust) {
-    const double center_x = (rectangle.x1 + rectangle.x2) / 2;
-    pos_x += (center_x - (double)cell_width / 2) / (double)doc_width;
-  }
-
-  /* move to position */
-  girara_debug("Jumping to page %u position (%0.2f, %0.2f).", page, pos_x, pos_y);
-  zathura_jumplist_add(zathura);
-  position_set(zathura, pos_x, pos_y);
-  zathura_jumplist_add(zathura);
+  document_center_rectangle(zathura, page, *rect);
 }
 
 static void dup_and_append_rect(void* data, void* userdata) {

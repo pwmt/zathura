@@ -614,8 +614,8 @@ bool zathura_document_widget_get_page_relative_position(ZathuraDocumentWidget* d
  *
  * @param document The document widget
  * @param page_id The page number
- * @param position_x X coordinate to convert
- * @param position_y Y coordinate to convert
+ * @param position_x Optional X coordinate to convert
+ * @param position_y Optional Y coordinate to convert
  */
 void zathura_document_widget_page_position_to_document(ZathuraDocumentWidget* document, unsigned int page_id,
                                                        double* position_x, double* position_y);
