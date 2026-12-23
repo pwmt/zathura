@@ -109,6 +109,10 @@ bool sc_adjust_window(girara_session_t* session, girara_argument_t* argument, gi
   zathura_t* zathura = session->global.data;
   g_return_val_if_fail(argument != NULL, false);
 
+  if (!zathura_has_document(zathura)) {
+    return false;
+  }
+
   if (argument->n < ZATHURA_ADJUST_NONE || argument->n >= ZATHURA_ADJUST_MODE_NUMBER) {
     girara_error("Invalid adjust mode: %d", argument->n);
     girara_notify(session, GIRARA_ERROR, _("Invalid adjust mode: %d"), argument->n);

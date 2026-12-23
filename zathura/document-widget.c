@@ -841,14 +841,8 @@ bool zathura_document_widget_mode_change_pending(ZathuraDocumentWidget* document
   return priv->mode_change_pending;
 }
 
-static void get_default_position(ZathuraDocumentWidget* document, bool mode_transition, double* x, double* y) {
+static void get_default_position(ZathuraDocumentWidget* document, double* x, double* y) {
   ZathuraDocumentWidgetPrivate* priv = zathura_document_widget_get_instance_private(document);
-
-  if (mode_transition && priv->layout_mode == DOCUMENT_WIDGET_SINGLE) {
-    *x = 0.5;
-    *y = 0.0;
-    return;
-  }
 
   bool vertical_center = false;
   bool zoom_center     = false;
@@ -871,15 +865,14 @@ static void apply_pending_page_anchor(ZathuraDocumentWidget* document) {
 
   /* Navigation while allocation was pending may have selected a newer page. */
   double x = 0.5, y = 0.5;
-  get_default_position(document, true, &x, &y);
+  get_default_position(document, &x, &y);
 
   priv->position_x = x;
   priv->position_y = y;
   zathura_adjustment_set_value_from_ratio(priv->hadjustment, x);
   zathura_adjustment_set_value_from_ratio(priv->vadjustment, y);
-  priv->position_x          = zathura_adjustment_get_ratio(priv->hadjustment);
-  priv->position_y          = zathura_adjustment_get_ratio(priv->vadjustment);
   priv->mode_change_pending = false;
+  store_applied_position(document);
   if (priv->zathura->ui.document_widget == document) {
     statusbar_page_number_update(priv->zathura);
   }
@@ -916,7 +909,7 @@ void zathura_document_widget_configure_viewport(ZathuraDocumentWidget* document,
 
   if (priv->align_page && height) {
     priv->align_page = false;
-    get_default_position(document, false, &priv->position_x, &priv->position_y);
+    get_default_position(document, &priv->position_x, &priv->position_y);
   }
 
   const double x = priv->position_x;
@@ -2157,7 +2150,7 @@ void zathura_document_widget_set_position(ZathuraDocumentWidget* widget, double 
   priv->align_page = position_y < 0 && !priv->view_height;
 
   double default_x = 0.5, default_y = 0.5;
-  get_default_position(widget, false, &default_x, &default_y);
+  get_default_position(widget, &default_x, &default_y);
   if (position_x < 0) {
     position_x = default_x;
   }

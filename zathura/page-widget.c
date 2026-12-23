@@ -27,6 +27,7 @@ typedef struct zathura_page_widget_private_s {
   zathura_t* zathura;                     /**< Zathura object */
   cairo_surface_t* surface;               /**< Cairo surface */
   cairo_surface_t* thumbnail;             /**< Cairo surface */
+  bool thumbnail_outdated;                /**< Replace the thumbnail with the next render */
   ZathuraRenderer* renderer;
   ZathuraRenderRequest* render_request; /* Request object */
   unsigned int rotate;                  /**< Additional view rotation */
@@ -973,6 +974,10 @@ void zathura_page_widget_update_surface(ZathuraPageWidget* widget, cairo_surface
   if (thumbnail_size == 0) {
     thumbnail_size = ZATHURA_PAGE_THUMBNAIL_DEFAULT_SIZE;
   }
+  if (surface != NULL && priv->thumbnail_outdated) {
+    g_clear_pointer(&priv->thumbnail, cairo_surface_destroy);
+    priv->thumbnail_outdated = false;
+  }
   bool new_render = (priv->surface == NULL && priv->thumbnail == NULL);
 
   if (priv->surface != NULL) {
@@ -1598,8 +1603,11 @@ void zathura_page_widget_clear_thumbnail(ZathuraPageWidget* widget) {
   g_return_if_fail(widget);
   ZathuraPageWidgetPrivate* priv = zathura_page_widget_get_instance_private(widget);
 
-  cairo_surface_destroy(priv->thumbnail);
-  priv->thumbnail = NULL;
+  /* keep showing the thumbnail of a visible page until the page is rendered again */
+  priv->thumbnail_outdated = page_widget_is_visible(widget);
+  if (!priv->thumbnail_outdated) {
+    g_clear_pointer(&priv->thumbnail, cairo_surface_destroy);
+  }
 }
 
 unsigned int zathura_page_widget_get_rotation(ZathuraPageWidget* widget) {

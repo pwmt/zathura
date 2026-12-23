@@ -240,6 +240,7 @@ struct girara_session_private_s {
     GListStore* model;
     GtkSingleSelection* selection;
     GtkSliceListModel* visible_model;
+    GtkSliceListModel* heading_model; /**< Heading of the group if it scrolled out of view */
     GtkSingleSelection* view_selection;
     char* previous_command;
     char* previous_input;

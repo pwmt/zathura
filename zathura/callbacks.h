@@ -152,6 +152,8 @@ gboolean cb_password_dialog(GiraraDialog* inputbar, const char* input, void* dia
 
 gboolean document_open_password_dialog(gpointer data);
 
+gboolean document_open_wrong_password_dialog(gpointer data);
+
 /**
  * Emitted when the 'recolor' setting is changed
  *

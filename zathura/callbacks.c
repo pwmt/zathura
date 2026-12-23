@@ -226,17 +226,14 @@ void cb_page_layout_value_changed(girara_session_t* session, const char* name, g
   unsigned int page_h_padding = 1;
   girara_setting_get(zathura->ui.session, "page-h-padding", &page_h_padding);
 
-  bool page_right_to_left = false;
-  girara_setting_get(zathura->ui.session, "page-right-to-left", &page_right_to_left);
-
   ZathuraDocumentWidget* document_widget = ZATHURA_DOCUMENT_WIDGET(zathura->ui.document_widget);
   zathura_document_widget_set_page_layout(document_widget, page_v_padding, page_h_padding, pages_per_row,
                                           first_page_column);
 
-  g_auto(GValue) page_right_to_left_value = G_VALUE_INIT;
-  g_value_init(&page_right_to_left_value, G_TYPE_BOOLEAN);
-  g_value_set_boolean(&page_right_to_left_value, page_right_to_left);
-  g_object_set_property(G_OBJECT(zathura->ui.document_widget), "pages-right-to-left", &page_right_to_left_value);
+  /* the page order is stored per file, so other settings must not reset it */
+  if (g_strcmp0(name, "page-right-to-left") == 0) {
+    g_object_set(document_widget, "pages-right-to-left", *(const bool*)value, NULL);
+  }
 
   zathura_document_widget_refresh_layout(document_widget);
 
@@ -245,8 +242,7 @@ void cb_page_layout_value_changed(girara_session_t* session, const char* name, g
   const unsigned int current_page = zathura_document_widget_get_current_page_number(zathura->ui.document_widget);
   double anchor_x = 0.0, anchor_y = 0.0;
   page_number_to_position(zathura->ui.document_widget, current_page, 0.5, 0.5, &anchor_x, &anchor_y);
-  zathura_document_widget_set_position(document_widget, anchor_x, anchor_y);
-  refresh_view(zathura);
+  position_set(zathura, anchor_x, anchor_y);
 }
 
 void cb_index_row_activated(GtkListView* view, guint position, void* data) {
@@ -377,7 +373,7 @@ gboolean document_open_password_dialog(gpointer data) {
   return FALSE;
 }
 
-static gboolean password_dialog(gpointer data) {
+gboolean document_open_wrong_password_dialog(gpointer data) {
   zathura_password_dialog_info_t* dialog = data;
 
   if (dialog != NULL) {
@@ -399,7 +395,7 @@ gboolean cb_password_dialog(GiraraDialog* inputbar, const char* input, void* dat
 
   // No or empty password: ask again
   if (input == NULL || strlen(input) == 0) {
-    g_idle_add(password_dialog, g_steal_pointer(&dialog));
+    g_idle_add(document_open_wrong_password_dialog, g_steal_pointer(&dialog));
     return false;
   }
 
@@ -413,14 +409,10 @@ gboolean cb_password_dialog(GiraraDialog* inputbar, const char* input, void* dat
     file_info = zathura_get_fileinfo(dialog->zathura);
   }
 
-  /* try to open document again */
+  /* try to open document again, this asks again if the password is wrong */
   const int page_number = reloading ? ZATHURA_PAGE_NUMBER_UNSPECIFIED : dialog->page_number;
-  const bool opened =
-      document_open(dialog->zathura, dialog->path, dialog->uri, input, page_number, reloading ? &file_info : NULL);
+  document_open(dialog->zathura, dialog->path, dialog->uri, input, page_number, reloading ? &file_info : NULL);
   g_free(file_info.first_page_column_list);
-  if (!opened) {
-    g_idle_add(password_dialog, g_steal_pointer(&dialog));
-  }
 
   return true;
 }
