@@ -50,6 +50,7 @@ typedef struct zathura_document_widget_private_s {
   unsigned int view_height;          /**< height of current viewport */
   double position_x;                 /**< X adjustment */
   double position_y;                 /**< Y adjustment */
+  bool align_page;                   /**< Align the page once the size of the view is known */
   int alloc_width;
   int alloc_height;
 
@@ -913,11 +914,16 @@ void zathura_document_widget_configure_viewport(ZathuraDocumentWidget* document,
 
   ZathuraDocumentWidgetPrivate* priv = zathura_document_widget_get_instance_private(document);
 
-  const double x = priv->position_x;
-  const double y = priv->position_y;
-
   priv->view_width  = width;
   priv->view_height = height;
+
+  if (priv->align_page && height) {
+    priv->align_page = false;
+    get_default_position(document, false, &priv->position_x, &priv->position_y);
+  }
+
+  const double x = priv->position_x;
+  const double y = priv->position_y;
 
   ++priv->adjustment_update_depth;
   gtk_adjustment_set_page_size(priv->vadjustment, height);
@@ -1988,16 +1994,16 @@ bool zathura_document_widget_get_page_relative_position(ZathuraDocumentWidget* d
 
 void zathura_document_widget_page_position_to_document(ZathuraDocumentWidget* document, unsigned int page_id,
                                                        double* position_x, double* position_y) {
-  g_return_if_fail(document && position_x != NULL && position_y != NULL);
+  g_return_if_fail(document);
 
   page_geometry_t geometry;
   const bool valid = get_page_geometry(document, page_id, &geometry);
 
-  if (*position_x >= 0) {
+  if (position_x) {
     *position_x =
         valid ? CLAMP((geometry.origin_x + *position_x * geometry.page_width) / geometry.document_width, 0.0, 1.0) : -1;
   }
-  if (*position_y >= 0) {
+  if (position_y) {
     *position_y =
         valid ? CLAMP((geometry.origin_y + *position_y * geometry.page_height) / geometry.document_height, 0.0, 1.0)
               : -1;
@@ -2107,6 +2113,8 @@ void zathura_document_widget_set_position(ZathuraDocumentWidget* widget, double 
   if (priv->mode_change_pending) {
     apply_pending_page_anchor(widget);
   }
+
+  priv->align_page = position_y < 0 && !priv->view_height;
 
   double default_x = 0.5, default_y = 0.5;
   get_default_position(widget, false, &default_x, &default_y);
