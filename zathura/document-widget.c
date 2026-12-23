@@ -656,6 +656,14 @@ static void zathura_document_widget_get_property(GObject* object, guint prop_id,
   }
 }
 
+bool zathura_document_widget_is_mirrored(ZathuraDocumentWidget* document) {
+  g_return_val_if_fail(document != NULL, false);
+
+  ZathuraDocumentWidgetPrivate* priv = zathura_document_widget_get_instance_private(document);
+  const bool rtl                     = gtk_widget_get_direction(GTK_WIDGET(document)) == GTK_TEXT_DIR_RTL;
+  return priv->pages_right_to_left != rtl;
+}
+
 /* drawing */
 static void zathura_document_widget_get_page_position(ZathuraDocumentWidget* document, unsigned int page_index,
                                                       unsigned int* row, unsigned int* col) {
@@ -666,6 +674,9 @@ static void zathura_document_widget_get_page_position(ZathuraDocumentWidget* doc
 
   *row = (page_index + c0 - 1) / ncol;
   *col = (page_index + c0 - 1) % ncol;
+  if (zathura_document_widget_is_mirrored(document)) {
+    *col = ncol - 1 - *col;
+  }
 }
 
 static void zathura_page_grid_measure(GtkWidget* widget, GtkOrientation orientation, int UNUSED(for_size), int* minimum,
@@ -695,8 +706,7 @@ static void zathura_page_grid_measure(GtkWidget* widget, GtkOrientation orientat
 
 /* Calculate position of top left corner of the page relative the document */
 static void calculate_page_origin(ZathuraDocumentWidget* document, unsigned int page_index, unsigned int page_width,
-                                  unsigned int page_height, unsigned int grid_width, bool rtl, unsigned int* x,
-                                  unsigned int* y) {
+                                  unsigned int page_height, unsigned int* x, unsigned int* y) {
   ZathuraDocumentWidgetPrivate* priv = zathura_document_widget_get_instance_private(document);
   if (priv->layout_mode == DOCUMENT_WIDGET_SINGLE) {
     *x = 0;
@@ -708,29 +718,24 @@ static void calculate_page_origin(ZathuraDocumentWidget* document, unsigned int 
   unsigned int col = 0;
   zathura_document_widget_get_page_position(document, page_index, &row, &col);
 
-  const unsigned int column = priv->pages_right_to_left ? priv->ncol - 1 - col : col;
-
-  *x = priv->col_widths[column].pos;
+  *x = priv->col_widths[col].pos;
   if (priv->ncol == 1) {
-    *x += ((int)priv->col_widths[column].size - page_width) / 2;
-  } else if (column == 0) {
-    *x += (int)priv->col_widths[column].size - page_width;
-  }
-  if (rtl) {
-    *x = grid_width - *x - page_width;
+    *x += ((int)priv->col_widths[col].size - page_width) / 2;
+  } else if (col == 0) {
+    *x += (int)priv->col_widths[col].size - page_width;
   }
 
   *y = priv->row_heights[row].pos + ((int)priv->row_heights[row].size - page_height) / 2;
 }
 
-static void zathura_page_grid_size_allocate(GtkWidget* widget, int width, int UNUSED(height), int UNUSED(baseline)) {
+static void zathura_page_grid_size_allocate(GtkWidget* widget, int UNUSED(width), int UNUSED(height),
+                                            int UNUSED(baseline)) {
   ZathuraDocumentWidget* document    = ZATHURA_DOCUMENT_WIDGET(gtk_widget_get_parent(widget));
   ZathuraDocumentWidgetPrivate* priv = zathura_document_widget_get_instance_private(document);
   if (priv->document == NULL || priv->row_heights == NULL || priv->col_widths == NULL) {
     return;
   }
 
-  const bool rtl                     = gtk_widget_get_direction(widget) == GTK_TEXT_DIR_RTL;
   const unsigned int number_of_pages = zathura_document_get_number_of_pages(priv->document);
   for (unsigned int i = 0; i < number_of_pages; i++) {
     GtkWidget* page_widget = GTK_WIDGET(priv->pages[i]);
@@ -745,7 +750,7 @@ static void zathura_page_grid_size_allocate(GtkWidget* widget, int width, int UN
     /* the single visible page fills the grid, other pages are aligned in their cell towards the middle */
     unsigned int x = 0;
     unsigned int y = 0;
-    calculate_page_origin(document, i, size.width, size.height, width, rtl, &x, &y);
+    calculate_page_origin(document, i, size.width, size.height, &x, &y);
 
     GtkAllocation allocation = {.x = x, .y = y, .width = size.width, .height = size.height};
     gtk_widget_size_allocate(page_widget, &allocation, -1);
@@ -791,14 +796,11 @@ static void zathura_document_widget_arrange_grid(ZathuraDocumentWidget* widget) 
     unsigned int col = 0;
     zathura_document_widget_get_page_position(widget, i, &row, &col);
 
-    unsigned int x = priv->pages_right_to_left ? priv->ncol - 1 - col : col;
-    unsigned int y = row;
-
     unsigned int page_width, page_height;
     page_calc_height_width(widget, page, &page_height, &page_width, true);
 
-    priv->row_heights[y].size = MAX(page_height, priv->row_heights[y].size);
-    priv->col_widths[x].size  = MAX(page_width, priv->col_widths[x].size);
+    priv->row_heights[row].size = MAX(page_height, priv->row_heights[row].size);
+    priv->col_widths[col].size  = MAX(page_width, priv->col_widths[col].size);
   }
 
   zathura_document_widget_line_prefix_sum(priv->col_widths, ncol, page_h_padding);
@@ -1649,15 +1651,9 @@ void zathura_document_widget_get_page_origin(ZathuraDocumentWidget* document, un
   unsigned int page_height = 0;
   page_calc_height_width(document, page, &page_height, &page_width, true);
 
-  unsigned int doc_width  = 0;
-  unsigned int doc_height = 0;
-  zathura_document_widget_get_document_size(document, &doc_height, &doc_width);
-
-  const bool rtl = gtk_widget_get_direction(priv->grid != NULL ? priv->grid : GTK_WIDGET(document)) == GTK_TEXT_DIR_RTL;
   unsigned int origin_x = 0;
   unsigned int origin_y = 0;
-  calculate_page_origin(document, page_index, page_width, page_height, MAX(doc_width, priv->view_width), rtl, &origin_x,
-                        &origin_y);
+  calculate_page_origin(document, page_index, page_width, page_height, &origin_x, &origin_y);
 
   *x = origin_x;
   *y = origin_y;

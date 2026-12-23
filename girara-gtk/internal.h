@@ -239,7 +239,7 @@ struct girara_session_private_s {
   struct {
     GListStore* model;
     GtkSingleSelection* selection;
-    GtkSliceListModel* visible_model;
+    GListStore* visible_model;
     GtkSingleSelection* view_selection;
     char* previous_command;
     char* previous_input;

@@ -1216,6 +1216,7 @@ bool document_open(zathura_t* zathura, const char* path, const char* uri, const 
       password_dialog_info->path        = g_strdup(path);
       password_dialog_info->uri         = g_strdup(uri);
       password_dialog_info->page_number = page_number;
+      password_dialog_info->retry       = password != NULL;
       if (password_dialog_info->path != NULL) {
         g_idle_add(document_open_password_dialog, g_steal_pointer(&password_dialog_info));
         return false;
@@ -1349,6 +1350,9 @@ bool document_open(zathura_t* zathura, const char* path, const char* uri, const 
   if (!pages_per_row) {
     girara_setting_get(zathura->ui.session, "pages-per-row", &pages_per_row);
   }
+  if (!known_file) {
+    girara_setting_get(zathura->ui.session, "page-right-to-left", &file_info.page_right_to_left);
+  }
 
   // Read first_page_column list
   if (!first_page_column_list || *first_page_column_list == '\0') {
@@ -1466,6 +1470,7 @@ bool document_open(zathura_t* zathura, const char* path, const char* uri, const 
   zathura_document_t* active_document = g_steal_pointer(&zathura->document);
   girara_setting_set(zathura->ui.session, "pages-per-row", &pages_per_row);
   girara_setting_set(zathura->ui.session, "first-page-column", first_page_column_list);
+  girara_setting_set(zathura->ui.session, "page-right-to-left", &file_info.page_right_to_left);
   zathura->document = g_steal_pointer(&active_document);
 
   document_view_prepare(widget, view_width, view_height);

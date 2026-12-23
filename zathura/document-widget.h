@@ -478,6 +478,9 @@ void zathura_document_widget_get_row(ZathuraDocumentWidget* document, unsigned i
 void zathura_document_widget_get_col(ZathuraDocumentWidget* document, unsigned int col, unsigned int* pos,
                                      unsigned int* size);
 
+/** Whether the first page of a row is on the right side. The page order and the language can both mirror the pages. */
+bool zathura_document_widget_is_mirrored(ZathuraDocumentWidget* document);
+
 /**
  * Get the size of the entire document to be displayed in pixels.
  * Takes into account the scale, layout of the pages, and padding
