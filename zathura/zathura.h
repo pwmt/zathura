@@ -181,6 +181,8 @@ struct zathura_s {
     GdkModifierType highlighter_modmask;  /**< Modifier to draw with a highlighter */
     bool double_click_follow;             /**< Double/Single click to follow link */
     guint current_index_position;         /**< current row in index */
+    char* index_search_string;            /**< Current search string in index mode */
+    int index_search_direction;           /**< Search direction in index mode (FORWARD or BACKWARD) */
     int current_search_result;
     int total_search_results;
   } global;

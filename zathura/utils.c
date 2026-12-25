@@ -214,6 +214,106 @@ void index_scroll_to_current_page(zathura_t* zathura) {
   g_idle_add(scroll_index_to_cursor, zathura);
 }
 
+static void index_path_free(void* data) {
+  index_path_t* path = data;
+  g_free(path->items);
+  g_free(path);
+}
+
+/* collect every entry in reading order, each with the chain of entries leading to it */
+static void index_collect_paths(GListModel* level, index_path_t* current, GPtrArray* paths) {
+  const guint n = g_list_model_get_n_items(level);
+  for (guint i = 0; i < n; i++) {
+    g_autoptr(ZathuraIndexElementObject) item = g_list_model_get_item(level, i);
+    index_path_append(current, item);
+    index_path_t* copy = g_new0(index_path_t, 1);
+    index_path_copy(copy, current);
+    g_ptr_array_add(paths, copy);
+    if (item->children != NULL) {
+      index_collect_paths(G_LIST_MODEL(item->children), current, paths);
+    }
+    current->depth--;
+  }
+}
+
+bool index_search(zathura_t* zathura, const char* input, int direction) {
+  g_return_val_if_fail(zathura != NULL, false);
+  if (zathura->ui.index == NULL) {
+    return false;
+  }
+
+  /* a new search may match the selected entry, n and N start after it */
+  const bool new_search = input != NULL;
+  if (new_search) {
+    if (input[0] == '\0') {
+      return false;
+    }
+    g_free(zathura->global.index_search_string);
+    zathura->global.index_search_string    = g_strdup(input);
+    zathura->global.index_search_direction = direction;
+    direction                              = FORWARD;
+  } else if (zathura->global.index_search_string == NULL) {
+    return false;
+  }
+  /* as in the document, n keeps the direction of / or ? and N reverses it */
+  const bool forward = (direction == FORWARD) == (zathura->global.index_search_direction != BACKWARD);
+
+  /* incremental search runs on every keystroke, so it must not report misses */
+  bool incremental = false;
+  girara_setting_get(zathura->ui.session, "incremental-search", &incremental);
+  incremental = incremental && new_search;
+
+  GtkListView* view            = get_list_view(zathura);
+  GtkSelectionModel* selection = gtk_list_view_get_model(view);
+  GtkTreeListModel* tree_model = GTK_TREE_LIST_MODEL(gtk_single_selection_get_model(GTK_SINGLE_SELECTION(selection)));
+
+  /* search the whole tree, including entries hidden in collapsed parents */
+  g_autoptr(GPtrArray) paths = g_ptr_array_new_with_free_func(index_path_free);
+  index_path_t current       = {0};
+  index_collect_paths(gtk_tree_list_model_get_model(tree_model), &current, paths);
+  g_free(current.items);
+
+  const guint n       = paths->len;
+  guint start         = 0;
+  GtkTreeListRow* row = gtk_single_selection_get_selected_item(GTK_SINGLE_SELECTION(selection));
+  if (row != NULL) {
+    g_autoptr(ZathuraIndexElementObject) selected = gtk_tree_list_row_get_item(row);
+    for (guint i = 0; i < n; i++) {
+      const index_path_t* path = g_ptr_array_index(paths, i);
+      if (path->items[path->depth - 1] == selected) {
+        start = i;
+        break;
+      }
+    }
+  }
+
+  /* compare the plain titles (not the escaped markup), ignoring case */
+  g_autofree char* needle = g_utf8_casefold(zathura->global.index_search_string, -1);
+  const guint first       = new_search ? 0 : 1;
+  for (guint k = first; k < first + n; k++) {
+    const guint i                         = forward ? (start + k) % n : (start + n - k % n) % n;
+    const index_path_t* path              = g_ptr_array_index(paths, i);
+    const ZathuraIndexElementObject* item = path->items[path->depth - 1];
+    if (item->element == NULL || item->element->title == NULL) {
+      continue;
+    }
+    g_autofree char* title = g_utf8_casefold(item->element->title, -1);
+    if (strstr(title, needle) != NULL) {
+      /* expand the parents of the match, then select it */
+      const guint pos = resolve_path_position(G_LIST_MODEL(selection), path);
+      gtk_list_view_scroll_to(view, pos, GTK_LIST_SCROLL_FOCUS | GTK_LIST_SCROLL_SELECT, NULL);
+      return true;
+    }
+  }
+
+  if (!incremental) {
+    g_autofree char* escaped_text =
+        g_markup_printf_escaped(_("Pattern not found: %s"), zathura->global.index_search_string);
+    girara_notify(zathura->ui.session, GIRARA_ERROR, "%s", escaped_text);
+  }
+  return false;
+}
+
 zathura_rectangle_t rotate_rectangle(zathura_rectangle_t rectangle, unsigned int degree, double height, double width) {
   zathura_rectangle_t tmp;
   switch (degree) {

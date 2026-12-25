@@ -154,6 +154,16 @@ bool cmd_savef(girara_session_t* session, girara_list_t* argument_list);
 bool cmd_search(girara_session_t* session, const char* input, girara_argument_t* argument);
 
 /**
+ * Search the index in index mode and the current file otherwise
+ *
+ * @param session The used girara session
+ * @param input The current input
+ * @param argument Passed argument
+ * @return true if no error occurred
+ */
+bool cmd_search_dispatch(girara_session_t* session, const char* input, girara_argument_t* argument);
+
+/**
  * Save attachment to a file
  *
  * @param session The used girara session

@@ -225,6 +225,10 @@ Index mode
     Select and open entry
   gg, G
     Goto to the first or last entry
+  /, ?
+    Search the entry titles for text
+  n, N
+    Select the next or previous matching entry
   Tab, Escape, ^[, ^c
     Hide index and switch to normal mode
 
