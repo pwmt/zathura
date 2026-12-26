@@ -106,6 +106,8 @@ void zathura_jumplist_trim(zathura_t* zathura) {
 void zathura_jumplist_add(zathura_t* zathura) {
   g_return_if_fail(zathura_has_document(zathura) == true && zathura->jumplist.list != NULL);
 
+  const unsigned int page = zathura_document_widget_get_current_page_number(zathura->ui.document_widget);
+
   double x = zathura_document_widget_get_position_x(zathura->ui.document_widget);
   double y = zathura_document_widget_get_position_y(zathura->ui.document_widget);
   if (zathura->jumplist.size != 0) {
@@ -113,7 +115,8 @@ void zathura_jumplist_add(zathura_t* zathura) {
 
     zathura_jump_t* cur = zathura_jumplist_current(zathura);
     if (cur != NULL) {
-      if (fabs(cur->x - x) <= DBL_EPSILON && fabs(cur->y - y) <= DBL_EPSILON) {
+      /* different pages can have the same position */
+      if (cur->page == page && fabs(cur->x - x) <= DBL_EPSILON && fabs(cur->y - y) <= DBL_EPSILON) {
         return;
       }
     }
