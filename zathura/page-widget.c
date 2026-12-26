@@ -767,6 +767,10 @@ static void zathura_page_widget_snapshot(GtkWidget* widget, GtkSnapshot* snapsho
                                                       : (rotation % 180 ? height : width);
     const double image_height = priv->texture != NULL ? gdk_texture_get_height(texture) / priv->texture_device_scale.y
                                                       : (rotation % 180 ? width : height);
+#if GTK_CHECK_VERSION(4, 24, 0)
+    /* snap to the pixel grid to keep the page sharp at fractional scales */
+    gtk_snapshot_set_snap(snapshot, GSK_RECT_SNAP_ROUND);
+#endif
     gtk_snapshot_append_texture(snapshot, texture, &GRAPHENE_RECT_INIT(0, 0, image_width, image_height));
     gtk_snapshot_restore(snapshot);
     if (priv->texture) {
