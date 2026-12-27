@@ -232,11 +232,10 @@ const char* zathura_document_get_password(zathura_document_t* document) {
 }
 
 zathura_page_t* zathura_document_get_page(zathura_document_t* document, unsigned int index) {
-  if (document == NULL || document->pages == NULL) {
+  if (document == NULL || document->pages == NULL || index >= document->number_of_pages) {
     return NULL;
   }
 
-  g_return_val_if_fail(index < document->number_of_pages, NULL);
   return document->pages[index];
 }
 

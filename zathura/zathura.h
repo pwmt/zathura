@@ -258,6 +258,9 @@ struct zathura_s {
       unsigned int pages;
     } toggle_page_mode;
     struct {
+      unsigned int pages; /**< Pages per row before the single page mode, 0 if not known */
+    } toggle_single_page_mode;
+    struct {
       int pages;
       char* first_page_column_list;
       double zoom;
