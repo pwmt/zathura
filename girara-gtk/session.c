@@ -290,8 +290,8 @@ girara_session_t* girara_session_create(void) {
 }
 
 /* a message only needs the focus to copy its text, all other keys are for the view */
-static gboolean message_key_pressed(GtkEventControllerKey* controller, guint UNUSED(keyval), guint UNUSED(keycode),
-                                    GdkModifierType UNUSED(state), girara_session_t* session) {
+static gboolean message_key_pressed(GtkEventControllerKey* controller, guint keyval, guint keycode,
+                                    GdkModifierType state, girara_session_t* session) {
   GdkEvent* event = gtk_event_controller_get_current_event(GTK_EVENT_CONTROLLER(controller));
   if (gdk_key_event_is_modifier(event) ||
       gdk_key_event_matches(event, GDK_KEY_c, GDK_CONTROL_MASK) != GDK_KEY_MATCH_NONE) {
@@ -299,7 +299,7 @@ static gboolean message_key_pressed(GtkEventControllerKey* controller, guint UNU
   }
 
   girara_focus_view(session);
-  return gtk_event_controller_key_forward(controller, session->gtk.view);
+  return girara_callback_view_key_press_event(controller, keyval, keycode, state, session);
 }
 
 bool girara_session_init(girara_session_t* session, const char* sessionname) {
