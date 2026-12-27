@@ -387,8 +387,8 @@ bool cmd_annotate(girara_session_t* session, girara_list_t* argument_list) {
   const size_t argc = girara_list_size(argument_list);
   if (argc == 0) {
     girara_notify(session, GIRARA_ERROR,
-                  _("Usage: annotate highlight|underline|squiggly|strikeout [color] | note <text> | "
-                    "comment <text> | show | delete"));
+                  _("Usage: annotate highlight|underline|squiggly|strikeout [color] | note &lt;text&gt; | "
+                    "comment &lt;text&gt; | show | delete"));
     return false;
   }
 
@@ -469,14 +469,16 @@ bool cmd_annotate(girara_session_t* session, girara_list_t* argument_list) {
       return false;
     }
   } else {
-    girara_notify(session, GIRARA_ERROR, _("Unknown annotation type: %s"), action);
+    g_autofree char* escaped = g_markup_escape_text(action, -1);
+    girara_notify(session, GIRARA_ERROR, _("Unknown annotation type: %s"), escaped);
     return false;
   }
 
   if (type != ZATHURA_ANNOTATION_TEXT && text != NULL) {
     GdkRGBA rgba;
     if (gdk_rgba_parse(&rgba, text) == FALSE) {
-      girara_notify(session, GIRARA_ERROR, _("Invalid color: %s"), text);
+      g_autofree char* escaped = g_markup_escape_text(text, -1);
+      girara_notify(session, GIRARA_ERROR, _("Invalid color: %s"), escaped);
       return false;
     }
     color[0]   = rgba.red;
@@ -510,13 +512,14 @@ static bool save_in_place_allowed(zathura_t* zathura, bool force) {
   /* standard input and remote files are read from a copy that is removed on exit */
   if (zathura_document_get_uri(document) != NULL || g_strcmp0(path, zathura->stdin_support.file) == 0) {
     girara_notify(zathura->ui.session, GIRARA_ERROR,
-                  _("This document is a temporary copy. Use :write <path> to save it."));
+                  _("This document is a temporary copy. Use :write &lt;path&gt; to save it."));
     return false;
   }
 
   if (force == false && zathura_document_changed_on_disk(document) == true) {
-    girara_notify(zathura->ui.session, GIRARA_ERROR,
-                  _("The file has changed on disk. Use :write <path> to save a copy, or :write! to overwrite it."));
+    girara_notify(
+        zathura->ui.session, GIRARA_ERROR,
+        _("The file has changed on disk. Use :write &lt;path&gt; to save a copy, or :write! to overwrite it."));
     return false;
   }
 
