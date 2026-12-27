@@ -1391,6 +1391,17 @@ bool document_open(zathura_t* zathura, const char* path, const char* uri, const 
     return false;
   }
 
+  // Apply default page mode, it changes the page sizes that the position depends on
+  {
+    g_autofree char* page_mode = NULL;
+    girara_setting_get(zathura->ui.session, "page-mode", &page_mode);
+    if (g_strcmp0(page_mode, "equal_width") == 0) {
+      zathura_document_widget_set_equal_mode(widget, ZATHURA_EQUAL_WIDTH);
+    } else if (g_strcmp0(page_mode, "equal_height") == 0) {
+      zathura_document_widget_set_equal_mode(widget, ZATHURA_EQUAL_HEIGHT);
+    }
+  }
+
   // Get viewport size
   GtkAdjustment* hadjustment = gtk_scrolled_window_get_hadjustment(GTK_SCROLLED_WINDOW(zathura->ui.view));
   GtkAdjustment* vadjustment = gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(zathura->ui.view));
@@ -1412,17 +1423,6 @@ bool document_open(zathura_t* zathura, const char* path, const char* uri, const 
   bool show_signature_information = false;
   girara_setting_get(zathura->ui.session, "show-signature-information", &show_signature_information);
   zathura_document_widget_set_draw_signatures(widget, show_signature_information);
-
-  // Apply default page mode
-  {
-    g_autofree char* page_mode = NULL;
-    girara_setting_get(zathura->ui.session, "page-mode", &page_mode);
-    if (g_strcmp0(page_mode, "equal_width") == 0) {
-      zathura_document_widget_set_equal_mode(widget, ZATHURA_EQUAL_WIDTH);
-    } else if (g_strcmp0(page_mode, "equal_height") == 0) {
-      zathura_document_widget_set_equal_mode(widget, ZATHURA_EQUAL_HEIGHT);
-    }
-  }
 
   // Install file monitor
   g_autoptr(ZathuraFileMonitor) monitor = NULL;
@@ -1687,6 +1687,7 @@ bool document_close(zathura_t* zathura, bool keep_monitor) {
     g_clear_pointer(&zathura->global.search_string, g_free);
     zathura->global.are_search_results_highlighted = false;
   }
+  zathura->shortcut.toggle_single_page_mode.pages = 0;
   /* remove marks */
   g_clear_pointer(&zathura->global.marks, girara_list_free);
   zathura_jumplist_clear(zathura);

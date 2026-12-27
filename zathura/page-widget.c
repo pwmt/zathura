@@ -617,6 +617,10 @@ static void snapshot_overlays(GtkWidget* widget, GtkSnapshot* snapshot, ZathuraP
         color = zathura->ui.colors.signature_error;
         text  = _("Signature certificate is invalid.");
         break;
+      case ZATHURA_SIGNATURE_ERROR:
+        color = zathura->ui.colors.signature_error;
+        text  = _("Signature is missing or could not be verified.");
+        break;
       default:
         color = zathura->ui.colors.signature_error;
         text  = _("Signature is invalid.");

@@ -289,6 +289,19 @@ girara_session_t* girara_session_create(void) {
   return session;
 }
 
+/* a message only needs the focus to copy its text, all other keys are for the view */
+static gboolean message_key_pressed(GtkEventControllerKey* controller, guint UNUSED(keyval), guint UNUSED(keycode),
+                                    GdkModifierType UNUSED(state), girara_session_t* session) {
+  GdkEvent* event = gtk_event_controller_get_current_event(GTK_EVENT_CONTROLLER(controller));
+  if (gdk_key_event_is_modifier(event) ||
+      gdk_key_event_matches(event, GDK_KEY_c, GDK_CONTROL_MASK) != GDK_KEY_MATCH_NONE) {
+    return FALSE;
+  }
+
+  girara_focus_view(session);
+  return gtk_event_controller_key_forward(controller, session->gtk.view);
+}
+
 bool girara_session_init(girara_session_t* session, const char* sessionname) {
   if (!session || !sessionname) {
     return false;
@@ -326,6 +339,11 @@ bool girara_session_init(girara_session_t* session, const char* sessionname) {
   gtk_event_controller_set_propagation_phase(scroll, GTK_PHASE_CAPTURE);
   g_signal_connect(scroll, "scroll", G_CALLBACK(girara_callback_view_scroll_event), session);
   gtk_widget_add_controller(session->gtk.view, scroll);
+
+  GtkEventController* message_key = gtk_event_controller_key_new();
+  gtk_event_controller_set_propagation_phase(message_key, GTK_PHASE_CAPTURE);
+  g_signal_connect(message_key, "key-pressed", G_CALLBACK(message_key_pressed), session);
+  gtk_widget_add_controller(session->gtk.notification_area, message_key);
 
   g_signal_connect(session->gtk.inputbar, "abort", G_CALLBACK(inputbar_abort), session);
 

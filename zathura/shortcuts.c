@@ -1179,16 +1179,13 @@ bool sc_navigate_index(girara_session_t* session, girara_argument_t* argument, g
     break;
   case COLLAPSE_ALL: {
     /* walk current row up to its top-level ancestor */
-    if (row != NULL) {
-      g_autoptr(GtkTreeListRow) walk = g_object_ref(row);
-      while (true) {
-        g_autoptr(GtkTreeListRow) parent = gtk_tree_list_row_get_parent(walk);
-        if (!parent) {
-          break;
-        }
-        g_set_object(&walk, parent);
+    g_autoptr(GtkTreeListRow) walk = row != NULL ? g_object_ref(row) : NULL;
+    while (walk != NULL) {
+      g_autoptr(GtkTreeListRow) parent = gtk_tree_list_row_get_parent(walk);
+      if (!parent) {
+        break;
       }
-      pos = gtk_tree_list_row_get_position(walk);
+      g_set_object(&walk, parent);
     }
     /* collapsing a row hides all its descendants in the flat model, so collapsing
        every depth-0 row is sufficient to hide all descendants */
@@ -1198,6 +1195,10 @@ bool sc_navigate_index(girara_session_t* session, girara_argument_t* argument, g
       if (r && gtk_tree_list_row_get_depth(r) == 0 && gtk_tree_list_row_get_expanded(r)) {
         gtk_tree_list_row_set_expanded(r, FALSE);
       }
+    }
+    /* the position is only right after the rows above are collapsed */
+    if (walk != NULL) {
+      pos = gtk_tree_list_row_get_position(walk);
     }
     break;
   }
@@ -1479,7 +1480,8 @@ bool sc_toggle_presentation(girara_session_t* session, girara_argument_t* UNUSED
     zathura->shortcut.toggle_presentation_mode.is_input_bar_visible =
         gtk_widget_get_visible(GTK_WIDGET(session->gtk.inputbar));
 
-    /* hide status and inputbar */
+    /* hide status bar, inputbar and messages */
+    gtk_widget_set_visible(GTK_WIDGET(session->gtk.notification_area), FALSE);
     gtk_widget_set_visible(GTK_WIDGET(session->gtk.inputbar), FALSE);
     gtk_widget_set_visible(GTK_WIDGET(session->gtk.statusbar), FALSE);
 
@@ -1507,13 +1509,19 @@ bool sc_toggle_single_page_mode(girara_session_t* session, girara_argument_t* UN
 
   document_widget_mode_t old_mode;
   g_object_get(zathura->ui.document_widget, "layout-mode", &old_mode, NULL);
+  unsigned int pages_per_row = 1;
+  girara_setting_get(session, "pages-per-row", &pages_per_row);
   if (old_mode == DOCUMENT_WIDGET_SINGLE) {
     g_object_set(zathura->ui.document_widget, "layout-mode", DOCUMENT_WIDGET_GRID, NULL);
+    if (pages_per_row == 1 && zathura->shortcut.toggle_single_page_mode.pages > 1) {
+      girara_setting_set(session, "pages-per-row", &zathura->shortcut.toggle_single_page_mode.pages);
+    }
   } else {
+    zathura->shortcut.toggle_single_page_mode.pages = pages_per_row;
     /* Start the transition before changing columns so adjustment feedback cannot change the page. */
     g_object_set(zathura->ui.document_widget, "layout-mode", DOCUMENT_WIDGET_SINGLE, NULL);
-    const unsigned int pages_per_row = 1;
-    girara_setting_set(zathura->ui.session, "pages-per-row", &pages_per_row);
+    pages_per_row = 1;
+    girara_setting_set(session, "pages-per-row", &pages_per_row);
   }
 
   return true;
