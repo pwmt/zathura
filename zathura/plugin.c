@@ -110,6 +110,12 @@ void zathura_plugin_manager_set_dir(zathura_plugin_manager_t* plugin_manager, co
   }
 }
 
+void zathura_plugin_manager_clear_dirs(zathura_plugin_manager_t* plugin_manager) {
+  g_return_if_fail(plugin_manager != NULL);
+
+  girara_list_clear(plugin_manager->path);
+}
+
 static bool check_suffix(const char* path) {
 #ifdef __APPLE__
   if (g_str_has_suffix(path, ".dylib")) {

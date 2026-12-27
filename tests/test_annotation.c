@@ -21,6 +21,8 @@ typedef struct {
 static void fixture_set_up(fixture_t* fixture, gconstpointer UNUSED(data)) {
   memset(&fixture->zathura, 0, sizeof(fixture->zathura));
   fixture->zathura.plugins.manager = zathura_plugin_manager_new();
+  /* installed plugins may be incompatible with this build, only load the fake one */
+  zathura_plugin_manager_clear_dirs(fixture->zathura.plugins.manager);
   zathura_plugin_manager_set_dir(fixture->zathura.plugins.manager, g_getenv("G_TEST_BUILDDIR"));
   g_assert_true(zathura_plugin_manager_load(fixture->zathura.plugins.manager));
   fixture->zathura.content_type_context = zathura_content_type_new();
