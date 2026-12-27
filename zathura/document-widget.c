@@ -1627,8 +1627,8 @@ static bool search_result_is_visible(ZathuraDocumentWidget* document, unsigned i
          fabs(y - priv->position_y * doc_height) <= priv->view_height / 2.0;
 }
 
-void zathura_document_widget_get_current_search_result(ZathuraDocumentWidget* document, unsigned int* page,
-                                                       int* index) {
+void zathura_document_widget_take_current_search_result(ZathuraDocumentWidget* document, unsigned int* page,
+                                                        int* index) {
   g_return_if_fail(document != NULL && page != NULL && index != NULL);
 
   ZathuraDocumentWidgetPrivate* priv = zathura_document_widget_get_instance_private(document);
@@ -1639,11 +1639,12 @@ void zathura_document_widget_get_current_search_result(ZathuraDocumentWidget* do
       int current = 0;
       int length  = 0;
       g_object_get(G_OBJECT(page_widget), "search-current", &current, "search-length", &length, NULL);
-      if (current >= 0 && current < length &&
-          (i == priv->current_page_number || search_result_is_visible(document, i, current))) {
-        *page  = i;
-        *index = current;
-        return;
+      if (current >= 0 && current < length) {
+        if (i == priv->current_page_number || search_result_is_visible(document, i, current)) {
+          *page  = i;
+          *index = current;
+        }
+        g_object_set(G_OBJECT(page_widget), "search-current", -1, NULL);
       }
     }
   }

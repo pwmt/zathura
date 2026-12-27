@@ -1010,8 +1010,8 @@ static void document_view_install(zathura_t* zathura, document_view_t* pending, 
   document_view_t previous = {zathura->document, zathura->ui.document_widget};
   if (replacing) {
     zathura->sync.reload_search_result = -1;
-    zathura_document_widget_get_current_search_result(previous.widget, &zathura->sync.reload_search_page,
-                                                      &zathura->sync.reload_search_result);
+    zathura_document_widget_take_current_search_result(previous.widget, &zathura->sync.reload_search_page,
+                                                       &zathura->sync.reload_search_result);
     /* store file information */
     save_fileinfo_to_db(zathura);
     /* close current document */

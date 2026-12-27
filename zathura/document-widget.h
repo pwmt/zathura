@@ -396,13 +396,14 @@ zathura_link_t* zathura_document_widget_get_visible_link(ZathuraDocumentWidget* 
 unsigned int zathura_document_widget_get_search_result_count(ZathuraDocumentWidget* document, unsigned int end_page);
 
 /**
- * Get the current search result if it is on the current page or in the view. The arguments stay unchanged if not.
+ * Unmark the current search result. The arguments are only set if it was on the current page or in the view.
  *
  * @param document The document widget
  * @param[out] page Page of the current search result
  * @param[out] index Index of the current search result on its page
  */
-void zathura_document_widget_get_current_search_result(ZathuraDocumentWidget* document, unsigned int* page, int* index);
+void zathura_document_widget_take_current_search_result(ZathuraDocumentWidget* document, unsigned int* page,
+                                                        int* index);
 
 /**
  * Update internal layout structures when pages-per-row,

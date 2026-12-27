@@ -693,7 +693,6 @@ bool search_document(zathura_t* zathura, girara_argument_t* argument, bool disab
   unsigned int cur_page        = zathura_document_widget_get_current_page_number(zathura->ui.document_widget);
   ZathuraPageWidget* cur_page_widget =
       zathura_page_get_widget(zathura, zathura_document_get_page(zathura->document, cur_page));
-  bool new_search             = argument->data != NULL;
   bool nohlsearch             = false;
   bool first_time_after_abort = false;
 
@@ -710,9 +709,13 @@ bool search_document(zathura_t* zathura, girara_argument_t* argument, bool disab
   }
 
   /* the current result can be on another page than the one in the center of the view */
-  int current = -1;
-  if (new_search == false && first_time_after_abort == false) {
-    zathura_document_widget_get_current_search_result(zathura->ui.document_widget, &cur_page, &current);
+  unsigned int result_page = cur_page;
+  int current              = -1;
+  zathura_document_widget_take_current_search_result(zathura->ui.document_widget, &result_page, &current);
+  if (first_time_after_abort == true) {
+    current = -1;
+  } else {
+    cur_page = result_page;
   }
 
   int diff = argument->n == FORWARD ? 1 : -1;
@@ -752,10 +755,7 @@ bool search_document(zathura_t* zathura, girara_argument_t* argument, bool disab
       target_page = page;
       target_idx  = (current - 1 + num_search_results) % num_search_results;
     } else {
-      /* the next result is on a different page */
-      g_object_set(G_OBJECT(page_widget), "search-current", -1, NULL);
-
-      /* the last step returns to the current page and wraps when no other page has results */
+      /* the next result is on a different page, the last step wraps to the current page */
       for (unsigned int npage_id = 1; npage_id <= num_pages; ++npage_id) {
         int ntmp              = cur_page + diff * (page_id + npage_id);
         zathura_page_t* npage = zathura_document_get_page(zathura->document, (ntmp + 2 * num_pages) % num_pages);

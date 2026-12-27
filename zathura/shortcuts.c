@@ -1312,6 +1312,8 @@ bool sc_toggle_index(girara_session_t* session, girara_argument_t* UNUSED(argume
     girara_mode_set(zathura->ui.session, zathura->shortcut.toggle_index.mode);
     refresh_view(zathura);
   } else {
+    /* the visual mode ends because the index can go to another page */
+    zathura_visual_exit(zathura);
     zathura->shortcut.toggle_index.mode = girara_mode_get(session);
     zathura_jumplist_add(zathura);
 
