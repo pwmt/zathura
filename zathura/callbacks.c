@@ -29,21 +29,19 @@
 #include "dbus-interface.h"
 
 gboolean cb_close_request(GtkWindow* UNUSED(window), zathura_t* zathura) {
-  static bool warned = false;
+  zathura_document_t* document =
+      zathura != NULL && zathura_has_document(zathura) ? zathura_get_document(zathura) : NULL;
 
-  if (zathura == NULL || zathura_has_document(zathura) == false ||
-      zathura_document_is_modified(zathura_get_document(zathura)) == false) {
-    warned = false;
-    return FALSE;
-  }
-  if (warned == true) {
-    return FALSE;
+  /* warn once; saving or changing the annotations again resets the warning */
+  if (zathura_document_is_modified(document) == true && zathura_document_get_close_warned(document) == false) {
+    zathura_document_set_close_warned(document, true);
+    girara_notify(zathura->ui.session, GIRARA_ERROR,
+                  _("The document has unsaved annotations. Use :write to save them, or close the window again to "
+                    "discard them."));
+    return TRUE;
   }
 
-  warned = true;
-  girara_notify(zathura->ui.session, GIRARA_ERROR,
-                _("The document has unsaved annotations. Use :write to save them, or close the window again to "
-                  "discard them."));
+  cb_destroy(NULL, zathura);
   return TRUE;
 }
 

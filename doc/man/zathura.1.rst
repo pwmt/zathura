@@ -382,7 +382,10 @@ print
   Print document.
 
 write(!)
-  Save document (and force overwriting). Alias: ``save(!)``.
+  Save document (and force overwriting). Alias: ``save(!)``. Without an argument
+  the opened file is saved; ``write`` refuses if it has changed on disk since it
+  was opened. Documents read from standard input or a remote location have to be
+  saved to a path.
 
 annotate
   Annotate the text selected in visual mode (``v``, ``V``); needs a plugin with
@@ -409,6 +412,10 @@ annotate
 
   ``annotate comment <text>``
     Set the text of the annotations at the selection or caret.
+
+  ``annotate show``
+    Show the text of the annotations at the selection or caret. Hovering an
+    annotation with the pointer shows its text too.
 
   ``annotate delete``
     Delete the annotations at the selection or caret.

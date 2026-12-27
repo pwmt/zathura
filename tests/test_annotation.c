@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: Zlib */
 
 #include <glib/gstdio.h>
+#include <unistd.h>
 
 #include "content-type.h"
 #include "document.h"
@@ -182,6 +183,55 @@ static void test_save_clears_modified(fixture_t* fixture, gconstpointer UNUSED(d
   g_assert_false(zathura_document_is_modified(fixture->document));
 }
 
+static void test_close_warning_is_reset(fixture_t* fixture, gconstpointer UNUSED(data)) {
+  zathura_rectangle_t quad        = {0, 0, 10, 10};
+  zathura_annotation_t annotation = highlight(&quad, NULL);
+  g_assert_cmpint(zathura_page_annotation_add(fixture->page, &annotation), ==, ZATHURA_ERROR_OK);
+
+  zathura_document_set_close_warned(fixture->document, true);
+  g_assert_cmpint(zathura_document_save_as(fixture->document, fixture->file), ==, ZATHURA_ERROR_OK);
+  g_assert_false(zathura_document_get_close_warned(fixture->document));
+
+  zathura_document_set_close_warned(fixture->document, true);
+  g_assert_cmpint(zathura_page_annotation_add(fixture->page, &annotation), ==, ZATHURA_ERROR_OK);
+  g_assert_false(zathura_document_get_close_warned(fixture->document));
+}
+
+static void test_changed_on_disk(fixture_t* fixture, gconstpointer UNUSED(data)) {
+  g_assert_false(zathura_document_changed_on_disk(fixture->document));
+  g_assert_true(zathura_document_is_opened_file(fixture->document, fixture->file));
+
+  g_autofree char* link = g_build_filename(fixture->dir, "link.txt", NULL);
+  g_assert_cmpint(symlink(fixture->file, link), ==, 0);
+  g_assert_true(zathura_document_is_opened_file(fixture->document, link));
+  g_assert_false(zathura_document_is_opened_file(fixture->document, "/nonexistent/document.txt"));
+  g_remove(link);
+
+  g_assert_true(g_file_set_contents(fixture->file, "newer and longer content\n", -1, NULL));
+  g_assert_true(zathura_document_changed_on_disk(fixture->document));
+
+  /* after saving over it, the file is ours again */
+  g_assert_cmpint(zathura_document_save_as(fixture->document, fixture->file), ==, ZATHURA_ERROR_OK);
+  g_assert_false(zathura_document_changed_on_disk(fixture->document));
+}
+
+static void test_annotation_texts(fixture_t* fixture, gconstpointer UNUSED(data)) {
+  g_assert_cmpuint(girara_list_size(zathura_page_get_annotation_texts(fixture->page)), ==, 0);
+
+  zathura_rectangle_t quad = {0, 0, 10, 10};
+  zathura_annotation_t one = highlight(&quad, "one");
+  zathura_annotation_t two = highlight(&quad, NULL);
+  g_assert_cmpint(zathura_page_annotation_add(fixture->page, &one), ==, ZATHURA_ERROR_OK);
+  g_assert_cmpint(zathura_page_annotation_add(fixture->page, &two), ==, ZATHURA_ERROR_OK);
+
+  girara_list_t* texts = zathura_page_get_annotation_texts(fixture->page);
+  g_assert_cmpuint(girara_list_size(texts), ==, 1);
+  g_assert_cmpstr(((zathura_annotation_t*)girara_list_nth(texts, 0))->contents, ==, "one");
+
+  g_assert_cmpint(zathura_page_annotation_delete(fixture->page, 0), ==, ZATHURA_ERROR_OK);
+  g_assert_cmpuint(girara_list_size(zathura_page_get_annotation_texts(fixture->page)), ==, 0);
+}
+
 int main(int argc, char* argv[]) {
   g_test_init(&argc, &argv, NULL);
   g_test_add_func("/annotation/free", test_annotation_free);
@@ -194,5 +244,9 @@ int main(int argc, char* argv[]) {
              fixture_tear_down);
   g_test_add("/annotation/save_clears_modified", fixture_t, NULL, fixture_set_up, test_save_clears_modified,
              fixture_tear_down);
+  g_test_add("/annotation/close_warning_is_reset", fixture_t, NULL, fixture_set_up, test_close_warning_is_reset,
+             fixture_tear_down);
+  g_test_add("/annotation/changed_on_disk", fixture_t, NULL, fixture_set_up, test_changed_on_disk, fixture_tear_down);
+  g_test_add("/annotation/texts", fixture_t, NULL, fixture_set_up, test_annotation_texts, fixture_tear_down);
   return g_test_run();
 }

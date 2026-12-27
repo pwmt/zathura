@@ -2735,6 +2735,7 @@ unsigned int zathura_visual_annotate_mouse(zathura_t* zathura, zathura_annotatio
 typedef enum visual_annotation_action_e {
   VISUAL_ANNOTATION_DELETE,
   VISUAL_ANNOTATION_COMMENT,
+  VISUAL_ANNOTATION_SHOW
 } visual_annotation_action_t;
 
 static int compare_uint_descending(const void* a, const void* b) {
@@ -2744,8 +2745,8 @@ static int compare_uint_descending(const void* a, const void* b) {
 }
 
 /* apply the action to the annotations overlapping the selection or the caret */
-static unsigned int visual_annotation_apply(zathura_t* zathura, visual_annotation_action_t action,
-                                            const char* contents) {
+static unsigned int visual_annotation_apply(zathura_t* zathura, visual_annotation_action_t action, const char* contents,
+                                            GString* shown) {
   zathura_visual_t* visual = zathura->visual;
   if (visual == NULL) {
     return 0;
@@ -2789,7 +2790,13 @@ static unsigned int visual_annotation_apply(zathura_t* zathura, visual_annotatio
           hit = rects_intersect(rect, &annotation->quads[q]);
         }
       }
-      if (hit == true) {
+      if (hit == true && action == VISUAL_ANNOTATION_SHOW) {
+        if (annotation->contents != NULL) {
+          g_string_append_printf(shown, "%s%s", shown->len != 0 ? "; " : "", annotation->contents);
+          ++changed;
+        }
+      } else if (hit == true && annotation->type != ZATHURA_ANNOTATION_OTHER) {
+        /* other annotations are read-only */
         g_array_append_val(hits, annotation->index);
       }
     }
@@ -2815,7 +2822,7 @@ static unsigned int visual_annotation_apply(zathura_t* zathura, visual_annotatio
 unsigned int zathura_visual_annotation_delete(zathura_t* zathura) {
   g_return_val_if_fail(zathura != NULL, 0);
 
-  const unsigned int deleted = visual_annotation_apply(zathura, VISUAL_ANNOTATION_DELETE, NULL);
+  const unsigned int deleted = visual_annotation_apply(zathura, VISUAL_ANNOTATION_DELETE, NULL, NULL);
   if (deleted != 0) {
     visual_annotations_changed(zathura);
   }
@@ -2823,10 +2830,19 @@ unsigned int zathura_visual_annotation_delete(zathura_t* zathura) {
   return deleted;
 }
 
+char* zathura_visual_annotation_text(zathura_t* zathura) {
+  g_return_val_if_fail(zathura != NULL, NULL);
+
+  g_autoptr(GString) shown = g_string_new(NULL);
+  const unsigned int n     = visual_annotation_apply(zathura, VISUAL_ANNOTATION_SHOW, NULL, shown);
+  zathura_visual_exit(zathura);
+  return n != 0 ? g_strdup(shown->str) : NULL;
+}
+
 unsigned int zathura_visual_annotation_comment(zathura_t* zathura, const char* contents) {
   g_return_val_if_fail(zathura != NULL && contents != NULL, 0);
 
-  const unsigned int changed = visual_annotation_apply(zathura, VISUAL_ANNOTATION_COMMENT, contents);
+  const unsigned int changed = visual_annotation_apply(zathura, VISUAL_ANNOTATION_COMMENT, contents, NULL);
   if (changed != 0) {
     visual_annotations_changed(zathura);
   }

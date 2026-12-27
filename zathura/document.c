@@ -38,6 +38,8 @@ struct zathura_document_s {
   unsigned int number_of_pages;   /**< Number of pages */
   bool hash_computed;             /**< Whether the hash has been computed yet */
   bool modified;                  /**< Changed in memory since it was opened or last saved */
+  bool close_warned;              /**< The user was warned that closing discards changes */
+  char* disk_state;               /**< State of the opened file when it was read or written */
 };
 
 static bool hash_file(XXH128_canonical_t* dst, const char* path) {
@@ -70,6 +72,25 @@ static bool hash_file(XXH128_canonical_t* dst, const char* path) {
 
   XXH128_canonicalFromHash(dst, XXH3_128bits_digest(state));
   return true;
+}
+
+static char* file_attribute(const char* path, const char* attribute) {
+  g_autoptr(GFile) file     = g_file_new_for_path(path);
+  g_autoptr(GFileInfo) info = g_file_query_info(file, attribute, G_FILE_QUERY_INFO_NONE, NULL, NULL);
+  if (info == NULL) {
+    return NULL;
+  }
+  return g_strdup(g_file_info_get_attribute_string(info, attribute));
+}
+
+/* changes whenever the content of the file is modified or the file is replaced */
+static char* file_state(const char* path) {
+  g_autofree char* id   = file_attribute(path, G_FILE_ATTRIBUTE_ID_FILE);
+  g_autofree char* etag = file_attribute(path, G_FILE_ATTRIBUTE_ETAG_VALUE);
+  if (id == NULL && etag == NULL) {
+    return NULL;
+  }
+  return g_strdup_printf("%s %s", id != NULL ? id : "", etag != NULL ? etag : "");
 }
 
 zathura_document_t* zathura_document_open(zathura_t* zathura, const char* path, const char* uri, const char* password,
@@ -116,7 +137,9 @@ zathura_document_t* zathura_document_open(zathura_t* zathura, const char* path, 
   g_mutex_init(&document->lock);
 
   document->file_path = g_steal_pointer(&real_path);
-  document->uri       = g_strdup(uri);
+  /* taken before the plugin reads the file, so that no later change is missed */
+  document->disk_state = file_state(document->file_path);
+  document->uri        = g_strdup(uri);
   if (document->uri == NULL) {
     document->basename = g_file_get_basename(file);
   } else {
@@ -177,6 +200,7 @@ zathura_error_t zathura_document_free(zathura_document_t* document) {
   zathura_error_t error = functions->document_free(document, document->data);
 
   g_free(document->file_path);
+  g_free(document->disk_state);
   g_free(document->uri);
   g_free(document->basename);
   g_mutex_clear(&document->lock);
@@ -283,9 +307,16 @@ zathura_error_t zathura_document_save_as(zathura_document_t* document, const cha
     return ZATHURA_ERROR_NOT_IMPLEMENTED;
   }
 
+  const bool to_opened_file   = zathura_document_is_opened_file(document, path);
   const zathura_error_t error = functions->document_save_as(document, document->data, path);
   if (error == ZATHURA_ERROR_OK) {
-    document->modified = false;
+    document->modified     = false;
+    document->close_warned = false;
+    /* remember the new state if the opened file was written */
+    if (to_opened_file == true) {
+      g_free(document->disk_state);
+      document->disk_state = file_state(document->file_path);
+    }
   }
   return error;
 }
@@ -296,8 +327,36 @@ bool zathura_document_is_modified(zathura_document_t* document) {
 
 void zathura_document_set_modified(zathura_document_t* document, bool modified) {
   if (document != NULL) {
-    document->modified = modified;
+    document->modified     = modified;
+    document->close_warned = false;
   }
+}
+
+bool zathura_document_get_close_warned(zathura_document_t* document) {
+  return document != NULL && document->close_warned;
+}
+
+void zathura_document_set_close_warned(zathura_document_t* document, bool warned) {
+  if (document != NULL) {
+    document->close_warned = warned;
+  }
+}
+
+bool zathura_document_is_opened_file(zathura_document_t* document, const char* path) {
+  g_return_val_if_fail(document != NULL && path != NULL, false);
+
+  /* the same file can be reached by several names, so compare identities */
+  g_autofree char* opened = file_attribute(document->file_path, G_FILE_ATTRIBUTE_ID_FILE);
+  g_autofree char* other  = file_attribute(path, G_FILE_ATTRIBUTE_ID_FILE);
+  return opened != NULL ? g_strcmp0(opened, other) == 0 : g_strcmp0(document->file_path, path) == 0;
+}
+
+bool zathura_document_changed_on_disk(zathura_document_t* document) {
+  g_return_val_if_fail(document != NULL, false);
+
+  /* a removed file has no newer content that could be lost */
+  g_autofree char* state = file_state(document->file_path);
+  return state != NULL && g_strcmp0(state, document->disk_state) != 0;
 }
 
 girara_tree_node_t* zathura_document_index_generate(zathura_document_t* document, zathura_error_t* error) {

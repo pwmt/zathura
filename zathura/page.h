@@ -285,4 +285,10 @@ ZATHURA_PLUGIN_API girara_list_t* zathura_page_get_signatures(zathura_page_t* pa
 
 G_DEFINE_AUTOPTR_CLEANUP_FUNC(zathura_page_t, zathura_page_free)
 
+/**
+ * Get the annotations of a page that have contents. The list is cached and owned
+ * by the page until its annotations change. Only for the main thread.
+ */
+girara_list_t* zathura_page_get_annotation_texts(zathura_page_t* page);
+
 #endif // PAGE_H

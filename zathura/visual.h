@@ -378,4 +378,11 @@ unsigned int zathura_visual_annotation_delete(zathura_t* zathura);
  */
 unsigned int zathura_visual_annotation_comment(zathura_t* zathura, const char* contents);
 
+/**
+ * Get the text of the annotations at the selection or caret and leave visual mode.
+ *
+ * @return newly allocated text or NULL if there is none
+ */
+char* zathura_visual_annotation_text(zathura_t* zathura);
+
 #endif // ZATHURA_VISUAL_H

@@ -23,6 +23,7 @@ struct zathura_page_s {
   bool label_is_number;               /**< Page label is the same as the page number */
   gint loaded;                        /**< Page has been parsed by the plugin, atomic */
   zathura_text_layout_t* text_layout; /**< Cached text layout */
+  girara_list_t* annotation_texts;    /**< Cached annotations that have contents */
 };
 
 zathura_page_t* zathura_page_new(zathura_document_t* document, unsigned int index, zathura_error_t* error) {
@@ -123,6 +124,7 @@ zathura_error_t zathura_page_free(zathura_page_t* page) {
   }
 
   zathura_text_layout_free(page->text_layout);
+  girara_list_free(page->annotation_texts);
   g_free(page->label);
   g_free(page);
 
@@ -271,6 +273,39 @@ girara_list_t* zathura_page_annotations_get(zathura_page_t* page, zathura_error_
   return functions->page_annotations_get(page, page->data, error);
 }
 
+girara_list_t* zathura_page_get_annotation_texts(zathura_page_t* page) {
+  if (page == NULL || page->annotation_texts != NULL) {
+    return page != NULL ? page->annotation_texts : NULL;
+  }
+
+  girara_list_t* annotations = zathura_page_annotations_get(page, NULL);
+  if (annotations == NULL) {
+    return NULL;
+  }
+
+  page->annotation_texts = girara_list_new_with_free((girara_free_function_t)zathura_annotation_free);
+  /* the entries are moved or freed below */
+  girara_list_set_free_function(annotations, NULL);
+  for (size_t i = girara_list_size(annotations); i > 0; --i) {
+    zathura_annotation_t* annotation = girara_list_nth(annotations, i - 1);
+    if (annotation->contents != NULL && annotation->contents[0] != '\0') {
+      girara_list_remove(annotations, annotation);
+      girara_list_append(page->annotation_texts, annotation);
+    } else {
+      girara_list_remove(annotations, annotation);
+      zathura_annotation_free(annotation);
+    }
+  }
+  girara_list_free(annotations);
+
+  return page->annotation_texts;
+}
+
+static void annotations_changed(zathura_page_t* page) {
+  g_clear_pointer(&page->annotation_texts, girara_list_free);
+  zathura_document_set_modified(page->document, true);
+}
+
 zathura_error_t zathura_page_annotation_add(zathura_page_t* page, const zathura_annotation_t* annotation) {
   if (page == NULL || page->document == NULL || annotation == NULL) {
     return ZATHURA_ERROR_INVALID_ARGUMENTS;
@@ -289,7 +324,7 @@ zathura_error_t zathura_page_annotation_add(zathura_page_t* page, const zathura_
 
   error = functions->page_annotation_add(page, page->data, annotation);
   if (error == ZATHURA_ERROR_OK) {
-    zathura_document_set_modified(page->document, true);
+    annotations_changed(page);
   }
   return error;
 }
@@ -312,7 +347,7 @@ zathura_error_t zathura_page_annotation_delete(zathura_page_t* page, unsigned in
 
   error = functions->page_annotation_delete(page, page->data, index);
   if (error == ZATHURA_ERROR_OK) {
-    zathura_document_set_modified(page->document, true);
+    annotations_changed(page);
   }
   return error;
 }
@@ -335,7 +370,7 @@ zathura_error_t zathura_page_annotation_set_contents(zathura_page_t* page, unsig
 
   error = functions->page_annotation_set_contents(page, page->data, index, contents);
   if (error == ZATHURA_ERROR_OK) {
-    zathura_document_set_modified(page->document, true);
+    annotations_changed(page);
   }
   return error;
 }

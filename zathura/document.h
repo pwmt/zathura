@@ -187,4 +187,24 @@ ZATHURA_PLUGIN_API girara_list_t* zathura_document_get_information(zathura_docum
 
 G_DEFINE_AUTOPTR_CLEANUP_FUNC(zathura_document_t, zathura_document_free)
 
+/**
+ * Whether the user has been warned that closing discards the changes.
+ */
+bool zathura_document_get_close_warned(zathura_document_t* document);
+
+/**
+ * Remember that the user has been warned. Changing or saving the document resets it.
+ */
+void zathura_document_set_close_warned(zathura_document_t* document, bool warned);
+
+/**
+ * Whether the path refers to the opened file.
+ */
+bool zathura_document_is_opened_file(zathura_document_t* document, const char* path);
+
+/**
+ * Whether the opened file has been changed by someone else since it was read or written.
+ */
+bool zathura_document_changed_on_disk(zathura_document_t* document);
+
 #endif // DOCUMENT_H

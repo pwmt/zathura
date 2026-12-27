@@ -388,7 +388,7 @@ bool cmd_annotate(girara_session_t* session, girara_list_t* argument_list) {
   if (argc == 0) {
     girara_notify(session, GIRARA_ERROR,
                   _("Usage: annotate highlight|underline|squiggly|strikeout [color] | note <text> | "
-                    "comment <text> | delete"));
+                    "comment <text> | show | delete"));
     return false;
   }
 
@@ -396,7 +396,8 @@ bool cmd_annotate(girara_session_t* session, girara_list_t* argument_list) {
 
   /* without visual mode, annotate the text selected with the mouse */
   const bool use_mouse = zathura->visual == NULL;
-  if (use_mouse == true && (g_strcmp0(action, "delete") == 0 || g_strcmp0(action, "comment") == 0)) {
+  if (use_mouse == true &&
+      (g_strcmp0(action, "delete") == 0 || g_strcmp0(action, "comment") == 0 || g_strcmp0(action, "show") == 0)) {
     girara_notify(session, GIRARA_ERROR, _("Enter visual mode (v) first."));
     return false;
   }
@@ -410,6 +411,17 @@ bool cmd_annotate(girara_session_t* session, girara_list_t* argument_list) {
       g_string_append(joined, girara_list_nth(argument_list, i));
     }
     text = g_string_free(joined, FALSE);
+  }
+
+  if (g_strcmp0(action, "show") == 0) {
+    g_autofree char* shown = zathura_visual_annotation_text(zathura);
+    if (shown == NULL) {
+      girara_notify(session, GIRARA_WARNING, _("No annotation text at the selection."));
+      return false;
+    }
+    g_autofree char* escaped = g_markup_escape_text(shown, -1);
+    girara_notify(session, GIRARA_INFO, "%s", escaped);
+    return true;
   }
 
   if (g_strcmp0(action, "delete") == 0) {
@@ -489,6 +501,29 @@ bool cmd_nohlsearch(girara_session_t* session, girara_list_t* UNUSED(argument_li
   return true;
 }
 
+#ifndef WITH_SANDBOX
+/* whether :write without a path may write to the opened file */
+static bool save_in_place_allowed(zathura_t* zathura, bool force) {
+  zathura_document_t* document = zathura_get_document(zathura);
+  const char* path             = zathura_document_get_path(document);
+
+  /* standard input and remote files are read from a copy that is removed on exit */
+  if (zathura_document_get_uri(document) != NULL || g_strcmp0(path, zathura->stdin_support.file) == 0) {
+    girara_notify(zathura->ui.session, GIRARA_ERROR,
+                  _("This document is a temporary copy. Use :write <path> to save it."));
+    return false;
+  }
+
+  if (force == false && zathura_document_changed_on_disk(document) == true) {
+    girara_notify(zathura->ui.session, GIRARA_ERROR,
+                  _("The file has changed on disk. Use :write <path> to save a copy, or :write! to overwrite it."));
+    return false;
+  }
+
+  return true;
+}
+#endif
+
 bool cmd_save(girara_session_t* session, girara_list_t* argument_list) {
   g_return_val_if_fail(session != NULL && argument_list != NULL, false);
   g_return_val_if_fail(session->global.data != NULL, false);
@@ -505,6 +540,9 @@ bool cmd_save(girara_session_t* session, girara_list_t* argument_list) {
 
   if (girara_list_size(argument_list) == 0) {
     /* without a path, save to the opened file, which is how annotations are saved */
+    if (save_in_place_allowed(zathura, false) == false) {
+      return false;
+    }
     document_save(zathura, zathura_document_get_path(zathura_get_document(zathura)), true);
   } else if (girara_list_size(argument_list) == 1) {
     document_save(zathura, girara_list_nth(argument_list, 0), false);
@@ -533,6 +571,9 @@ bool cmd_savef(girara_session_t* session, girara_list_t* argument_list) {
 
   if (girara_list_size(argument_list) == 0) {
     /* without a path, save to the opened file, which is how annotations are saved */
+    if (save_in_place_allowed(zathura, true) == false) {
+      return false;
+    }
     document_save(zathura, zathura_document_get_path(zathura_get_document(zathura)), true);
   } else if (girara_list_size(argument_list) == 1) {
     document_save(zathura, girara_list_nth(argument_list, 0), true);
