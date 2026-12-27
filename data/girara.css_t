@@ -1,9 +1,12 @@
 /* SPDX-License-Identifier: Zlib */
 
-#zathura > overlay {
-  color: @default-fg@;
+#zathura {
   background-color: @default-bg@;
   background-image: none;
+}
+
+#zathura > overlay {
+  color: @default-fg@;
   font-family: @font-family@;
   font-size: @font-size@;
   font-weight: @font-weight@;
