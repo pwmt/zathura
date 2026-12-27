@@ -1429,8 +1429,8 @@ bool sc_toggle_presentation(girara_session_t* session, girara_argument_t* UNUSED
     if (zathura->shortcut.toggle_presentation_mode.is_status_bar_visible) {
       gtk_widget_set_visible(GTK_WIDGET(session->gtk.statusbar), TRUE);
     }
-    /* show input bar if if was enabled */
-    if (zathura->shortcut.toggle_presentation_mode.is_input_bar_visible) {
+    /* show input bar if it is not hidden automatically */
+    if (!session->global.autohide_inputbar) {
       gtk_widget_set_visible(GTK_WIDGET(session->gtk.inputbar), TRUE);
     }
 
@@ -1477,8 +1477,6 @@ bool sc_toggle_presentation(girara_session_t* session, girara_argument_t* UNUSED
 
     zathura->shortcut.toggle_presentation_mode.is_status_bar_visible =
         gtk_widget_get_visible(GTK_WIDGET(session->gtk.statusbar));
-    zathura->shortcut.toggle_presentation_mode.is_input_bar_visible =
-        gtk_widget_get_visible(GTK_WIDGET(session->gtk.inputbar));
 
     /* hide status bar, inputbar and messages */
     gtk_widget_set_visible(GTK_WIDGET(session->gtk.notification_area), FALSE);

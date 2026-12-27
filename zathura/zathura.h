@@ -267,7 +267,6 @@ struct zathura_s {
       char* first_page_column_list;
       double zoom;
       bool is_status_bar_visible;
-      bool is_input_bar_visible;
       document_widget_mode_t layout_mode;
     } toggle_presentation_mode;
   } shortcut;

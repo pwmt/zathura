@@ -493,17 +493,15 @@ static gboolean emit_completed_signal(void* data) {
   return G_SOURCE_REMOVE;
 }
 
-/* check if images cover at least half of a pixel */
 static bool pixel_inside_rectangles(girara_list_t* rectangles, unsigned int x, unsigned int y) {
-  double covered = 0;
-  for (size_t idx = 0; idx != girara_list_size(rectangles) && covered < 0.5; ++idx) {
-    const zathura_rectangle_t* rect = girara_list_nth(rectangles, idx);
-    if (rect->x1 < x + 1.0 && rect->x2 > x && rect->y1 < y + 1.0 && rect->y2 > y) {
-      covered += (MIN(rect->x2, x + 1.0) - MAX(rect->x1, x)) * (MIN(rect->y2, y + 1.0) - MAX(rect->y1, y));
+  for (size_t idx = 0; idx != girara_list_size(rectangles); ++idx) {
+    zathura_rectangle_t* rect_it = girara_list_nth(rectangles, idx);
+    if (rect_it->x1 <= x && rect_it->x2 >= x && rect_it->y1 <= y && rect_it->y2 >= y) {
+      return true;
     }
   }
 
-  return covered >= 0.5;
+  return false;
 }
 
 /* Returns the maximum possible saturation for given h and l.
