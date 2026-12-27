@@ -95,7 +95,8 @@ zathura_document_t* zathura_document_open(zathura_t* zathura, const char* path, 
       zathura->content_type_context, real_path, zathura_plugin_manager_get_content_types(zathura->plugins.manager));
   if (content_type == NULL) {
     girara_error("Could not determine file type.");
-    zathura_check_set_error(error, ZATHURA_ERROR_UNKNOWN);
+    zathura_check_set_error(error, g_file_test(real_path, G_FILE_TEST_IS_REGULAR) ? ZATHURA_ERROR_NOT_IMPLEMENTED
+                                                                                  : ZATHURA_ERROR_UNKNOWN);
     return NULL;
   }
 

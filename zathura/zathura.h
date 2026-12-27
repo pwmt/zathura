@@ -146,6 +146,8 @@ struct zathura_s {
   struct {
     struct document_replacement_s* replacement; /**< Detached view waiting for its focused page */
     guint reload_search_source;                 /**< Search refresh queued after installing a replacement */
+    unsigned int reload_search_page;            /**< Page of the current search result before the reload */
+    int reload_search_result;                   /**< Current search result before the reload, negative if none */
     bool initial_render_held;                   /**< holds the focused page first render until the view is painted */
     bool scale_settled;       /**< set when the device scale settled so the viewport allocation renders the page */
     bool view_painted;        /**< set after the first frame so a display that never changes scale renders next frame */
@@ -265,6 +267,10 @@ struct zathura_s {
       bool is_input_bar_visible;
       document_widget_mode_t layout_mode;
     } toggle_presentation_mode;
+
+    struct {
+      girara_mode_t mode; /**< Mode the index was opened from */
+    } toggle_index;
   } shortcut;
 
   /**

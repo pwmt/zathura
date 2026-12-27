@@ -986,14 +986,10 @@ static gboolean reload_search(gpointer data) {
     }
 
     g_object_set(obj_page_widget, "search-results", g_steal_pointer(&result), NULL);
-
-    if (zathura->global.search_direction == BACKWARD) {
-      /* start at bottom hit in page */
-      g_object_set(obj_page_widget, "search-current", result_size - 1, NULL);
-    } else {
-      g_object_set(obj_page_widget, "search-current", 0, NULL);
+    if (index == zathura->sync.reload_search_page && zathura->sync.reload_search_result >= 0) {
+      g_object_set(obj_page_widget, "search-current", MIN(zathura->sync.reload_search_result, (int)result_size - 1),
+                   NULL);
     }
-
     zathura->global.total_search_results += result_size;
   }
 
@@ -1013,6 +1009,9 @@ static void document_view_install(zathura_t* zathura, document_view_t* pending, 
   // Commit the prepared view.
   document_view_t previous = {zathura->document, zathura->ui.document_widget};
   if (replacing) {
+    zathura->sync.reload_search_result = -1;
+    zathura_document_widget_get_current_search_result(previous.widget, &zathura->sync.reload_search_page,
+                                                      &zathura->sync.reload_search_result);
     /* store file information */
     save_fileinfo_to_db(zathura);
     /* close current document */
@@ -1103,6 +1102,7 @@ static void document_replacement_cancel(zathura_t* zathura) {
 static void document_replacement_ready(ZathuraDocumentWidget* widget, zathura_t* zathura) {
   document_replacement_t* replacement = g_steal_pointer(&zathura->sync.replacement);
   document_replacement_disconnect(widget, zathura);
+  const bool index_open = girara_mode_get(zathura->ui.session) == zathura->modes.index;
 
   // Capture live navigation immediately before replacing the active view.
   const unsigned int page     = zathura_document_widget_get_current_page_number(zathura->ui.document_widget);
@@ -1175,6 +1175,10 @@ static void document_replacement_ready(ZathuraDocumentWidget* widget, zathura_t*
     }
   }
   zathura_document_widget_update_visible_pages(widget);
+
+  if (index_open) {
+    sc_toggle_index(zathura->ui.session, NULL, NULL, 0);
+  }
 }
 
 static void document_replacement_failed(ZathuraDocumentWidget* UNUSED(widget), zathura_t* zathura) {
@@ -1221,9 +1225,12 @@ bool document_open(zathura_t* zathura, const char* path, const char* uri, const 
         return false;
       }
     }
-    if (error == ZATHURA_ERROR_OK) {
-      girara_notify(zathura->ui.session, GIRARA_ERROR,
-                    _("Unsupported file type. Please install the necessary plugin."));
+    /* a reloaded file can still be incomplete while the old document stays open */
+    if (!replacing) {
+      girara_notify(zathura->ui.session, GIRARA_ERROR, "%s",
+                    error == ZATHURA_ERROR_NOT_IMPLEMENTED
+                        ? _("Unsupported file type. Please install the necessary plugin.")
+                        : _("Could not open document."));
     }
     return false;
   }
@@ -1468,6 +1475,12 @@ bool document_open(zathura_t* zathura, const char* path, const char* uri, const 
   girara_setting_set(zathura->ui.session, "first-page-column", first_page_column_list);
   zathura->document = g_steal_pointer(&active_document);
 
+  // A reload keeps the page mode and the zoom and rotation of single pages.
+  if (replacing) {
+    zathura_document_widget_copy_page_views(widget, zathura->ui.document_widget);
+    zathura_document_widget_adjust_view(widget);
+  }
+
   document_view_prepare(widget, view_width, view_height);
 
   if (replacing) {
@@ -1653,7 +1666,7 @@ static void document_index_clear(zathura_t* zathura) {
 
   /* leave index mode together with the index view */
   if (girara_mode_get(zathura->ui.session) == zathura->modes.index) {
-    girara_mode_set(zathura->ui.session, zathura->modes.normal);
+    girara_mode_set(zathura->ui.session, zathura->shortcut.toggle_index.mode);
   }
 }
 

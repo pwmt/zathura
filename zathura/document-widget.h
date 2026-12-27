@@ -396,6 +396,15 @@ zathura_link_t* zathura_document_widget_get_visible_link(ZathuraDocumentWidget* 
 unsigned int zathura_document_widget_get_search_result_count(ZathuraDocumentWidget* document, unsigned int end_page);
 
 /**
+ * Get the current search result if it is on the current page or in the view. The arguments stay unchanged if not.
+ *
+ * @param document The document widget
+ * @param[out] page Page of the current search result
+ * @param[out] index Index of the current search result on its page
+ */
+void zathura_document_widget_get_current_search_result(ZathuraDocumentWidget* document, unsigned int* page, int* index);
+
+/**
  * Update internal layout structures when pages-per-row,
  * first page column or document changes.
  *
@@ -666,6 +675,14 @@ void zathura_document_widget_set_adjust_mode(ZathuraDocumentWidget* document, za
  * @param mode ZATHURA_EQUAL_WIDTH, ZATHURA_EQUAL_HEIGHT, or ZATHURA_EQUAL_NONE
  */
 void zathura_document_widget_set_equal_mode(ZathuraDocumentWidget* widget, zathura_equal_mode_t mode);
+
+/**
+ * Take over the page mode and the zoom and rotation of single pages.
+ *
+ * @param document Document widget with the new version of the document
+ * @param source Document widget with the old version of the document
+ */
+void zathura_document_widget_copy_page_views(ZathuraDocumentWidget* document, ZathuraDocumentWidget* source);
 
 /**
  * Adjust the document zoom to the widget's viewport and adjustment mode.

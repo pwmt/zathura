@@ -1309,9 +1309,10 @@ bool sc_toggle_index(girara_session_t* session, girara_argument_t* UNUSED(argume
 
   if (girara_mode_get(session) == zathura->modes.index) {
     girara_set_view(zathura->ui.session, zathura->ui.view);
-    girara_mode_set(zathura->ui.session, zathura->modes.normal);
+    girara_mode_set(zathura->ui.session, zathura->shortcut.toggle_index.mode);
     refresh_view(zathura);
   } else {
+    zathura->shortcut.toggle_index.mode = girara_mode_get(session);
     zathura_jumplist_add(zathura);
 
     zathura_inputbar_restore_adjust_mode(zathura);

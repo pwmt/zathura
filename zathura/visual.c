@@ -752,45 +752,57 @@ static bool visual_viewport_half(zathura_t* zathura, double* half_w, double* hal
   return true;
 }
 
-/* scroll so that the caret is visible, keeping a margin of a few lines */
-static void visual_scroll_to_caret(zathura_t* zathura) {
-  zathura_visual_t* visual          = zathura->visual;
-  zathura_document_t* document      = zathura_get_document(zathura);
-  const zathura_visual_text_t* text = visual_current_text(zathura);
-  double half_w                     = 0;
-  double half_h                     = 0;
-  if (text == NULL || text->n == 0 || visual_viewport_half(zathura, &half_w, &half_h) == false) {
-    return;
+/* get the position that shows a character with a margin of a few lines. Returns false if the view shows it already. */
+static bool visual_character_position(zathura_t* zathura, unsigned int page_index, const zathura_visual_text_t* text,
+                                      size_t index, double* new_x, double* new_y) {
+  double half_w = 0;
+  double half_h = 0;
+  if (visual_viewport_half(zathura, &half_w, &half_h) == false) {
+    return false;
   }
 
-  const zathura_rectangle_t rect = zathura_visual_caret_rectangle(text, visual->cursor.index);
+  const zathura_rectangle_t rect = zathura_visual_caret_rectangle(text, index);
   double caret_x                 = 0;
   double caret_y                 = 0;
-  visual_point_to_position(zathura, visual->cursor.page, rect, &caret_x, &caret_y);
+  visual_point_to_position(zathura, page_index, rect, &caret_x, &caret_y);
 
   unsigned int doc_height = 0;
   unsigned int doc_width  = 0;
   zathura_document_widget_get_document_size(zathura->ui.document_widget, &doc_height, &doc_width);
-  zathura_page_t* page             = zathura_document_get_page(document, visual->cursor.page);
   const zathura_rectangle_t scaled = zathura_page_widget_recalc_rectangle(
-      zathura_document_widget_ensure_page(zathura->ui.document_widget, zathura_page_get_index(page)), rect);
+      zathura_document_widget_ensure_page(zathura->ui.document_widget, page_index), rect);
   const double margin = fmin(3 * fabs(scaled.y2 - scaled.y1) / doc_height, half_h / 2);
   const double old_x  = zathura_document_widget_get_position_x(zathura->ui.document_widget);
   const double old_y  = zathura_document_widget_get_position_y(zathura->ui.document_widget);
-  double new_x        = old_x;
-  double new_y        = old_y;
+  *new_x              = old_x;
+  *new_y              = old_y;
 
-  if (caret_y - margin < old_y - half_h) {
-    new_y = caret_y - margin + half_h;
+  /* the margin above the character ends at the top of its page */
+  double page_x = 0;
+  double page_y = 0;
+  zathura_document_widget_get_page_origin(zathura->ui.document_widget, page_index, &page_x, &page_y);
+  const double top = fmax(caret_y - margin, page_y / doc_height);
+
+  if (top < old_y - half_h) {
+    *new_y = top + half_h;
   } else if (caret_y + margin > old_y + half_h) {
-    new_y = caret_y + margin - half_h;
+    *new_y = caret_y + margin - half_h;
   }
   if (fabs(caret_x - old_x) > half_w) {
-    new_x = caret_x;
+    *new_x = caret_x;
   }
 
-  if (new_x != old_x || new_y != old_y) {
-    position_set(zathura, new_x, new_y);
+  return fabs(*new_x - old_x) * doc_width >= 1 || fabs(*new_y - old_y) * doc_height >= 1;
+}
+
+static void visual_scroll_to_caret(zathura_t* zathura) {
+  const zathura_visual_t* visual    = zathura->visual;
+  const zathura_visual_text_t* text = visual_current_text(zathura);
+  double x                          = 0;
+  double y                          = 0;
+  if (text != NULL && text->n != 0 &&
+      visual_character_position(zathura, visual->cursor.page, text, visual->cursor.index, &x, &y)) {
+    position_set(zathura, x, y);
   }
 }
 
@@ -1007,6 +1019,7 @@ static size_t visual_start_position(zathura_t* zathura, unsigned int page_index,
   const double top = zathura_document_widget_get_position_y(zathura->ui.document_widget) - half_h;
 
   size_t fallback = text->n;
+  size_t below    = text->n;
   for (size_t idx = 0; idx < text->n; ++idx) {
     if (char_class(text, idx, true) == 0) {
       continue;
@@ -1017,9 +1030,19 @@ static size_t visual_start_position(zathura_t* zathura, unsigned int page_index,
     double x = 0;
     double y = 0;
     visual_point_to_position(zathura, page_index, text->rects[idx], &x, &y);
-    if (y >= top) {
+    if (y < top) {
+      continue;
+    }
+    if (below == text->n) {
+      below = idx;
+    }
+    /* prefer a character that is visible without moving the view */
+    if (visual_character_position(zathura, page_index, text, idx, &x, &y) == false) {
       return idx;
     }
+  }
+  if (below != text->n) {
+    return below;
   }
   return fallback != text->n ? fallback : 0;
 }
