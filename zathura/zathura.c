@@ -1612,6 +1612,14 @@ static void save_fileinfo_to_db(zathura_t* zathura) {
 
   zathura_fileinfo_t file_info = zathura_get_fileinfo(zathura);
 
+  /* store the zoom and columns from before the presentation and the top of the shown page */
+  if (girara_mode_get(zathura->ui.session) == zathura->modes.presentation) {
+    file_info.zoom          = zathura->shortcut.toggle_presentation_mode.zoom;
+    file_info.pages_per_row = zathura->shortcut.toggle_presentation_mode.pages;
+    file_info.position_x    = -1;
+    file_info.position_y    = -1;
+  }
+
   /* save file info */
   zathura_db_set_fileinfo(zathura->database, path, file_hash, &file_info);
   /* save jumplist */
@@ -1727,9 +1735,7 @@ bool page_set(zathura_t* zathura, unsigned int page_id, double position_x, doubl
     return false;
   }
 
-  zathura_document_t* document = zathura_get_document(zathura);
-  zathura_page_t* page         = zathura_document_get_page(document, page_id);
-  if (page == NULL) {
+  if (page_id >= zathura_document_get_number_of_pages(zathura_get_document(zathura))) {
     return false;
   }
 

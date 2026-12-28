@@ -517,7 +517,8 @@ bool cmd_export(girara_session_t* session, girara_list_t* argument_list) {
     const char* input    = file_identifier + image_len;
     char* input_image_id = NULL;
     guint64 page_id      = g_ascii_strtoull(input, &input_image_id, 10);
-    if (page_id == 0 || page_id >= UINT_MAX || !input_image_id || input_image_id[0] != '-') {
+    if (page_id == 0 || page_id > zathura_document_get_number_of_pages(document) || !input_image_id ||
+        input_image_id[0] != '-') {
       goto image_error;
     }
 
