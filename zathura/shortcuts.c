@@ -311,8 +311,7 @@ bool sc_goto(girara_session_t* session, girara_argument_t* argument, girara_even
     return false;
   }
 
-  zathura_page_t* target_page = zathura_document_get_page(document, page_id);
-  if (target_page == NULL) {
+  if (page_id >= zathura_document_get_number_of_pages(document)) {
     return false;
   }
 
