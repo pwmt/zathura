@@ -42,6 +42,16 @@ GListModel* document_index_build_model(girara_session_t* session, girara_tree_no
 void index_scroll_to_current_page(zathura_t* zathura);
 
 /**
+ * Search the titles of the document index and select the next match
+ *
+ * @param zathura The zathura instance
+ * @param input The text to search for, or NULL to repeat the last search
+ * @param direction FORWARD or BACKWARD
+ * @return true if a matching entry was selected
+ */
+bool index_search(zathura_t* zathura, const char* input, int direction);
+
+/**
  * Rotate a rectangle in page units without applying scale.
  *
  * @param rectangle The rectangle
