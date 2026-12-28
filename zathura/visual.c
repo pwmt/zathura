@@ -710,6 +710,13 @@ static int position_compare(const visual_position_t* a, const visual_position_t*
   return 0;
 }
 
+/* size of the scrollable area, which is only one page in single page mode */
+static void visual_scroll_size(zathura_t* zathura, unsigned int* height, unsigned int* width) {
+  GtkScrollable* scrollable = GTK_SCROLLABLE(zathura->ui.document_widget);
+  *height                   = gtk_adjustment_get_upper(gtk_scrollable_get_vadjustment(scrollable));
+  *width                    = gtk_adjustment_get_upper(gtk_scrollable_get_hadjustment(scrollable));
+}
+
 /* position of the center of a rectangle of a page in the document, in the units of the document position */
 static void visual_point_to_position(zathura_t* zathura, unsigned int page_index, zathura_rectangle_t rect,
                                      double* pos_x, double* pos_y) {
@@ -717,29 +724,23 @@ static void visual_point_to_position(zathura_t* zathura, unsigned int page_index
   zathura_rectangle_t rectangle = zathura_page_widget_recalc_rectangle(
       zathura_document_widget_ensure_page(zathura->ui.document_widget, zathura_page_get_index(page)), rect);
 
-  unsigned int cell_height = 0;
-  unsigned int cell_width  = 0;
-  zathura_document_widget_get_cell_size(zathura->ui.document_widget, page_index, &cell_height, &cell_width);
+  double origin_x = 0;
+  double origin_y = 0;
+  zathura_document_widget_get_page_origin(zathura->ui.document_widget, page_index, &origin_x, &origin_y);
 
-  unsigned int doc_height = 0;
-  unsigned int doc_width  = 0;
-  zathura_document_widget_get_document_size(zathura->ui.document_widget, &doc_height, &doc_width);
+  unsigned int height = 0;
+  unsigned int width  = 0;
+  visual_scroll_size(zathura, &height, &width);
 
-  /* center of the page, then the offset of the center of the rectangle from it */
-  page_number_to_position(zathura->ui.document_widget, page_index, 0.5, 0.5, pos_x, pos_y);
-  if (doc_height != 0) {
-    *pos_y += ((rectangle.y1 + rectangle.y2) / 2 - (double)cell_height / 2) / (double)doc_height;
-  }
-  if (doc_width != 0) {
-    *pos_x += ((rectangle.x1 + rectangle.x2) / 2 - (double)cell_width / 2) / (double)doc_width;
-  }
+  *pos_x = (origin_x + (rectangle.x1 + rectangle.x2) / 2) / width;
+  *pos_y = (origin_y + (rectangle.y1 + rectangle.y2) / 2) / height;
 }
 
 /* half of the viewport in the units of the document position */
 static bool visual_viewport_half(zathura_t* zathura, double* half_w, double* half_h) {
   unsigned int doc_height = 0;
   unsigned int doc_width  = 0;
-  zathura_document_widget_get_document_size(zathura->ui.document_widget, &doc_height, &doc_width);
+  visual_scroll_size(zathura, &doc_height, &doc_width);
   unsigned int view_height = 0;
   unsigned int view_width  = 0;
   zathura_document_widget_get_viewport_size(zathura->ui.document_widget, &view_height, &view_width);
@@ -750,6 +751,17 @@ static bool visual_viewport_half(zathura_t* zathura, double* half_w, double* hal
   *half_w = view_width / 2.0 / doc_width;
   *half_h = view_height / 2.0 / doc_height;
   return true;
+}
+
+/* single page mode only shows the current page, so go to the one with the caret */
+static void visual_show_caret_page(zathura_t* zathura) {
+  const unsigned int page = zathura->visual->cursor.page;
+  int mode                = DOCUMENT_WIDGET_GRID;
+  g_object_get(zathura->ui.document_widget, "layout-mode", &mode, NULL);
+  if (mode == DOCUMENT_WIDGET_SINGLE &&
+      page != zathura_document_widget_get_current_page_number(zathura->ui.document_widget)) {
+    page_set(zathura, page, -1, -1, false);
+  }
 }
 
 /* scroll so that the caret is visible, keeping a margin of a few lines */
@@ -770,7 +782,7 @@ static void visual_scroll_to_caret(zathura_t* zathura) {
 
   unsigned int doc_height = 0;
   unsigned int doc_width  = 0;
-  zathura_document_widget_get_document_size(zathura->ui.document_widget, &doc_height, &doc_width);
+  visual_scroll_size(zathura, &doc_height, &doc_width);
   zathura_page_t* page             = zathura_document_get_page(document, visual->cursor.page);
   const zathura_rectangle_t scaled = zathura_page_widget_recalc_rectangle(
       zathura_document_widget_ensure_page(zathura->ui.document_widget, zathura_page_get_index(page)), rect);
@@ -943,6 +955,7 @@ static void visual_redraw(zathura_t* zathura) {
   visual_selection(zathura, &first, &last);
   visual_draw(zathura, &visual->texts, &visual->drawn, first, last, visual->kind != ZATHURA_VISUAL_CARET,
               &visual->cursor);
+  visual_show_caret_page(zathura);
   visual_scroll_to_caret(zathura);
 }
 

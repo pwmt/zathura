@@ -405,9 +405,6 @@ void zathura_document_widget_refresh_layout(ZathuraDocumentWidget* document);
 
 void zathura_document_widget_update_mode(ZathuraDocumentWidget* document);
 
-/** Whether a layout transition is waiting to restore the selected page during allocation. */
-bool zathura_document_widget_mode_change_pending(ZathuraDocumentWidget* document);
-
 /**
  * Calculate the position of each grid cell.
  * Required when any page size is changed.
@@ -610,6 +607,14 @@ bool zathura_document_widget_get_page_relative_position(ZathuraDocumentWidget* d
                                                         double* position_y);
 
 /**
+ * Return the place shown in the current page. It stays valid if the layout of the pages changes.
+ *
+ * @param document The document widget
+ * @return The place to use with page_set and page-relative positions
+ */
+zathura_place_t zathura_document_widget_get_place(ZathuraDocumentWidget* document);
+
+/**
  * Convert page-relative coordinates to document coordinates, clamped to [0, 1].
  *
  * @param document The document widget
@@ -619,6 +624,27 @@ bool zathura_document_widget_get_page_relative_position(ZathuraDocumentWidget* d
  */
 void zathura_document_widget_page_position_to_document(ZathuraDocumentWidget* document, unsigned int page_id,
                                                        double* position_x, double* position_y);
+
+/**
+ * Get the position to store. It is relative to the whole document in every layout mode.
+ *
+ * @param document The document widget
+ * @param[out] position_x Horizontal position
+ * @param[out] position_y Vertical position
+ */
+void zathura_document_widget_get_stored_position(ZathuraDocumentWidget* document, double* position_x,
+                                                 double* position_y);
+
+/**
+ * Convert a stored position to the current layout mode.
+ *
+ * @param document The document widget
+ * @param page_id The page of the position
+ * @param[in,out] position_x Horizontal position
+ * @param[in,out] position_y Vertical position
+ */
+void zathura_document_widget_resolve_stored_position(ZathuraDocumentWidget* document, unsigned int page_id,
+                                                     double* position_x, double* position_y);
 
 /**
  * Set the position.
@@ -632,6 +658,13 @@ void zathura_document_widget_page_position_to_document(ZathuraDocumentWidget* do
  * @param position_y Vertical viewport center (0=top, 1=bottom), or a negative value for page alignment
  */
 void zathura_document_widget_set_position(ZathuraDocumentWidget* widget, double position_x, double position_y);
+
+/**
+ * Keep the center of the view when its size changes, even if the page looks aligned. Moving the view ends this.
+ *
+ * @param document The document widget
+ */
+void zathura_document_widget_keep_center(ZathuraDocumentWidget* document);
 
 /**
  * Apply the stored viewport center to this widget's scroll adjustments.
