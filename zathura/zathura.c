@@ -951,6 +951,11 @@ static gboolean reload_search(gpointer data) {
   if (!zathura_document_widget_page_widgets_loaded(zathura->ui.document_widget)) {
     return G_SOURCE_CONTINUE;
   }
+  // the plugin cannot search while a page is drawn, so try again later instead of waiting
+  if (!zathura_document_trylock(zathura->document)) {
+    zathura->sync.reload_search_source = g_timeout_add(50, reload_search, zathura);
+    return G_SOURCE_REMOVE;
+  }
   zathura->sync.reload_search_source = 0;
 
   zathura_error_t error = ZATHURA_ERROR_OK;
@@ -966,7 +971,8 @@ static gboolean reload_search(gpointer data) {
   for (unsigned int page_id = 0; page_id < number_of_pages; ++page_id) {
     unsigned int index   = (page_id + current_page_number) % number_of_pages;
     zathura_page_t* page = zathura_document_get_page(zathura->document, index);
-    if (!page) {
+    // loading a page would take the lock again
+    if (!page || !zathura_page_is_loaded(page)) {
       continue;
     }
 
@@ -979,23 +985,20 @@ static gboolean reload_search(gpointer data) {
     if (!result_size) {
       g_object_set(obj_page_widget, "search-results", NULL, NULL);
       if (error == ZATHURA_ERROR_NOT_IMPLEMENTED) {
-        return G_SOURCE_REMOVE;
+        break;
       } else {
         continue;
       }
     }
 
     g_object_set(obj_page_widget, "search-results", g_steal_pointer(&result), NULL);
-
-    if (zathura->global.search_direction == BACKWARD) {
-      /* start at bottom hit in page */
-      g_object_set(obj_page_widget, "search-current", result_size - 1, NULL);
-    } else {
-      g_object_set(obj_page_widget, "search-current", 0, NULL);
+    if (index == zathura->sync.reload_search_page && zathura->sync.reload_search_result >= 0) {
+      g_object_set(obj_page_widget, "search-current", MIN(zathura->sync.reload_search_result, (int)result_size - 1),
+                   NULL);
     }
-
     zathura->global.total_search_results += result_size;
   }
+  zathura_document_unlock(zathura->document);
 
   /* highlight search results */
   document_draw_search_results(zathura, true);
@@ -1013,6 +1016,9 @@ static void document_view_install(zathura_t* zathura, document_view_t* pending, 
   // Commit the prepared view.
   document_view_t previous = {zathura->document, zathura->ui.document_widget};
   if (replacing) {
+    zathura->sync.reload_search_result = -1;
+    zathura_document_widget_take_current_search_result(previous.widget, &zathura->sync.reload_search_page,
+                                                       &zathura->sync.reload_search_result);
     /* store file information */
     save_fileinfo_to_db(zathura);
     /* close current document */

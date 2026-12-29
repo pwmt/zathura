@@ -361,6 +361,12 @@ void zathura_document_lock(zathura_document_t* document) {
   g_mutex_lock(&document->lock);
 }
 
+bool zathura_document_trylock(zathura_document_t* document) {
+  g_return_val_if_fail(document != NULL, false);
+
+  return g_mutex_trylock(&document->lock);
+}
+
 void zathura_document_unlock(zathura_document_t* document) {
   g_return_if_fail(document != NULL);
 

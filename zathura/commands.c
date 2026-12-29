@@ -455,14 +455,6 @@ bool cmd_search(girara_session_t* session, const char* input, girara_argument_t*
     }
 
     g_object_set(obj_page_widget, "search-results", result, NULL);
-
-    if (argument->n == BACKWARD) {
-      /* start at bottom hit in page */
-      g_object_set(obj_page_widget, "search-current", girara_list_size(result) - 1, NULL);
-    } else {
-      g_object_set(obj_page_widget, "search-current", 0, NULL);
-    }
-
     zathura->global.total_search_results += girara_list_size(result);
   }
 
