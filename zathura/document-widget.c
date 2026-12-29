@@ -874,6 +874,13 @@ static bool page_is_aligned(ZathuraDocumentWidget* document) {
 
   double y = 0.5;
   get_default_position(document, false, NULL, &y);
+
+  /* a document that fits never moves, so its adjustment always matches */
+  const double height = gtk_adjustment_get_upper(priv->vadjustment);
+  if (height <= gtk_adjustment_get_page_size(priv->vadjustment) && fabs(priv->position_y - y) * height >= 1.0) {
+    return false;
+  }
+
   return !priv->keep_center && zathura_adjustment_value_matches_ratio(priv->vadjustment, y);
 }
 
