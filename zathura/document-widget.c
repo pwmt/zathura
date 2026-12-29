@@ -1280,10 +1280,12 @@ bool zathura_document_widget_page_is_visible(ZathuraDocumentWidget* document, un
 
   const double page_x = priv->col_widths[col].pos + 0.5 * priv->col_widths[col].size;
   const double page_y = priv->row_heights[row].pos + 0.5 * priv->row_heights[row].size;
+  /* the view cannot leave the document, even if the position is close to the start or the end */
+  const double half   = 0.5 * MIN(priv->view_height, document_height);
+  const double view_y = CLAMP(priv->position_y * document_height, half, document_height - half);
   return fabs(page_x - priv->position_x * document_width) <
              0.5 * (priv->view_width + (double)priv->col_widths[col].size) &&
-         fabs(page_y - priv->position_y * document_height) <
-             0.5 * (priv->view_height + (double)priv->row_heights[row].size);
+         fabs(page_y - view_y) < 0.5 * (priv->view_height + (double)priv->row_heights[row].size);
 }
 
 static void activate_page(ZathuraDocumentWidget* document, unsigned int page_id) {
