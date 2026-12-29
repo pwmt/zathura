@@ -1442,7 +1442,7 @@ bool document_open(zathura_t* zathura, const char* path, const char* uri, const 
   // Reloads retain the live bookmarks, jumplist and marks. An initial open loads history.
   if (!replacing) {
     /* no page was fitted yet */
-    zathura->shortcut.adjust_window.place.page = number_of_pages;
+    zathura->shortcut.adjust_window.place.page = G_MAXUINT;
 
     // Bookmarks
     if (!zathura_bookmarks_load(zathura, file_path)) {
