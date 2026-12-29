@@ -257,12 +257,17 @@ struct zathura_s {
       double y;
     } mouse;
     struct {
+      zathura_place_t place; /**< Place that was shown before the page was fitted */
+    } adjust_window;
+    struct {
       unsigned int pages;
     } toggle_page_mode;
     struct {
       int pages;
       char* first_page_column_list;
       double zoom;
+      zathura_adjust_mode_t adjust_mode;
+      zathura_place_t place;
       bool is_status_bar_visible;
       bool is_input_bar_visible;
       document_widget_mode_t layout_mode;

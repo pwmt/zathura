@@ -35,7 +35,6 @@ typedef struct zathura_document_widget_private_s {
 
   /* Layout */
   document_widget_mode_t layout_mode;
-  bool mode_change_pending; /**< Track pending layout mode changes; FIXME: remove this workaround */
   bool pages_right_to_left;
   unsigned int nrow;
   unsigned int ncol;
@@ -175,7 +174,6 @@ static void zathura_document_widget_init(ZathuraDocumentWidget* widget) {
   priv->device_scale        = 1.0;
 
   priv->layout_mode         = DOCUMENT_WIDGET_GRID;
-  priv->mode_change_pending = false;
   priv->pages_right_to_left = false;
   priv->nrow                = 0;
   priv->ncol                = 0;
@@ -480,7 +478,7 @@ ZathuraPageWidget* zathura_document_widget_get_page(ZathuraDocumentWidget* docum
 
 static bool adjustment_sync_blocked(ZathuraDocumentWidget* document) {
   ZathuraDocumentWidgetPrivate* priv = zathura_document_widget_get_instance_private(document);
-  if (priv->document == NULL || priv->mode_change_pending || priv->adjustment_update_depth != 0) {
+  if (priv->document == NULL || priv->adjustment_update_depth != 0) {
     return true;
   }
   /* Detached views synchronize their own adjustments regardless of the active application's mode. */
@@ -600,9 +598,7 @@ static void zathura_document_widget_set_property(GObject* object, guint prop_id,
     if (priv->layout_mode == new_mode) {
       break;
     }
-    /* Keep the selected page authoritative until the new geometry is allocated. */
-    priv->mode_change_pending = priv->document != NULL;
-    priv->layout_mode         = g_value_get_int(value);
+    priv->layout_mode = g_value_get_int(value);
     zathura_document_widget_update_mode(document);
     gtk_widget_queue_allocate(GTK_WIDGET(document));
     break;
@@ -826,32 +822,12 @@ void zathura_document_widget_update_mode(ZathuraDocumentWidget* document) {
     }
   }
 
-  if (single == true) {
-    /* store the position to match the reset */
-    priv->position_x = 0.0;
-    priv->position_y = 0.0;
-    gtk_adjustment_set_value(priv->hadjustment, 0);
-    gtk_adjustment_set_value(priv->vadjustment, 0);
-  }
-
   zathura_document_widget_compute_layout(document);
   gtk_widget_queue_resize(GTK_WIDGET(document));
 }
 
-bool zathura_document_widget_mode_change_pending(ZathuraDocumentWidget* document) {
-  g_return_val_if_fail(document != NULL, false);
+static void get_default_position(ZathuraDocumentWidget* document, double* x, double* y) {
   ZathuraDocumentWidgetPrivate* priv = zathura_document_widget_get_instance_private(document);
-  return priv->mode_change_pending;
-}
-
-static void get_default_position(ZathuraDocumentWidget* document, bool mode_transition, double* x, double* y) {
-  ZathuraDocumentWidgetPrivate* priv = zathura_document_widget_get_instance_private(document);
-
-  if (mode_transition && priv->layout_mode == DOCUMENT_WIDGET_SINGLE) {
-    *x = 0.5;
-    *y = 0.0;
-    return;
-  }
 
   bool vertical_center = false;
   bool zoom_center     = false;
@@ -862,29 +838,6 @@ static void get_default_position(ZathuraDocumentWidget* document, bool mode_tran
                           vertical_center ? 0.5 : 0.0, x, y);
   if (zoom_center || priv->adjust_mode == ZATHURA_ADJUST_BESTFIT || priv->adjust_mode == ZATHURA_ADJUST_WIDTH) {
     *x = 0.5;
-  }
-}
-
-/* Called after the bounds and viewport size have been updated, before placing the grid. */
-static void apply_pending_page_anchor(ZathuraDocumentWidget* document) {
-  ZathuraDocumentWidgetPrivate* priv = zathura_document_widget_get_instance_private(document);
-  if (priv->mode_change_pending == false || priv->document == NULL) {
-    return;
-  }
-
-  /* Navigation while allocation was pending may have selected a newer page. */
-  double x = 0.5, y = 0.5;
-  get_default_position(document, true, &x, &y);
-
-  priv->position_x = x;
-  priv->position_y = y;
-  zathura_adjustment_set_value_from_ratio(priv->hadjustment, x);
-  zathura_adjustment_set_value_from_ratio(priv->vadjustment, y);
-  priv->position_x          = zathura_adjustment_get_ratio(priv->hadjustment);
-  priv->position_y          = zathura_adjustment_get_ratio(priv->vadjustment);
-  priv->mode_change_pending = false;
-  if (priv->zathura->ui.document_widget == document) {
-    statusbar_page_number_update(priv->zathura);
   }
 }
 
@@ -979,8 +932,6 @@ static void zathura_document_widget_size_allocate(GtkWidget* widget, int width, 
   if (size_changed) {
     zathura_document_widget_configure_viewport(document, width, height);
   }
-
-  apply_pending_page_anchor(document);
 
   const GtkAllocation allocation = get_grid_allocation(document, width, height, &size);
   gtk_widget_size_allocate(priv->grid, &allocation, baseline);
@@ -1381,7 +1332,6 @@ bool zathura_document_widget_prepare_visible_pages(ZathuraDocumentWidget* docume
   }
 
   zathura_document_widget_configure_viewport(document, priv->view_width, priv->view_height);
-  apply_pending_page_anchor(document);
   if (position_x >= 0) {
     priv->position_x = position_x;
   }
@@ -1816,7 +1766,6 @@ void zathura_document_widget_clear_pages(ZathuraDocumentWidget* document) {
   g_return_if_fail(document != NULL);
 
   ZathuraDocumentWidgetPrivate* priv = zathura_document_widget_get_instance_private(document);
-  priv->mode_change_pending          = false;
   zathura_document_widget_stop(document);
 
   priv->current_page_number = 0;
@@ -2037,6 +1986,21 @@ bool zathura_document_widget_get_page_relative_position(ZathuraDocumentWidget* d
   return true;
 }
 
+zathura_place_t zathura_document_widget_get_place(ZathuraDocumentWidget* document) {
+  ZathuraDocumentWidgetPrivate* priv = zathura_document_widget_get_instance_private(document);
+
+  double x = -1, y = -1;
+  zathura_document_widget_get_page_relative_position(document, &x, &y);
+
+  /* the center of the view can be next to the page */
+  const bool scrollable = gtk_adjustment_get_upper(priv->hadjustment) > priv->view_width;
+  return (zathura_place_t){
+      .page = priv->current_page_number,
+      .x    = scrollable && x < 1 ? x : -1,
+      .y    = page_is_aligned(document) ? -1 : MAX(0, y),
+  };
+}
+
 void zathura_document_widget_page_position_to_document(ZathuraDocumentWidget* document, unsigned int page_id,
                                                        double* position_x, double* position_y) {
   g_return_if_fail(document);
@@ -2155,14 +2119,10 @@ void zathura_document_widget_set_position(ZathuraDocumentWidget* widget, double 
   zathura_document_t* document       = priv->document;
   g_return_if_fail(document != NULL);
 
-  if (priv->mode_change_pending) {
-    apply_pending_page_anchor(widget);
-  }
-
   priv->align_page = position_y < 0 && !priv->view_height;
 
   double default_x = 0.5, default_y = 0.5;
-  get_default_position(widget, false, &default_x, &default_y);
+  get_default_position(widget, &default_x, &default_y);
   if (position_x < 0) {
     position_x = default_x;
   }
@@ -2173,6 +2133,13 @@ void zathura_document_widget_set_position(ZathuraDocumentWidget* widget, double 
   // set the position
   priv->position_x = position_x;
   priv->position_y = position_y;
+}
+
+void zathura_document_widget_keep_center(ZathuraDocumentWidget* document) {
+  g_return_if_fail(document != NULL);
+
+  ZathuraDocumentWidgetPrivate* priv = zathura_document_widget_get_instance_private(document);
+  priv->keep_center                  = true;
 }
 
 void zathura_document_widget_set_equal_mode(ZathuraDocumentWidget* widget, zathura_equal_mode_t mode) {
