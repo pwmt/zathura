@@ -857,7 +857,7 @@ bool sc_jumplist(girara_session_t* session, girara_argument_t* argument, girara_
   jump = zathura_jumplist_current(zathura);
 
   if (jump != current_jump) {
-    page_set(zathura, jump->page, jump->x, jump->y, false);
+    page_set_stored(zathura, jump->page, jump->x, jump->y);
   }
 
   return false;

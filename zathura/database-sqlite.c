@@ -478,7 +478,8 @@ static bool sqlite_load_bookmarks(zathura_database_t* db, const char* file, gira
     bookmark->x    = sqlite3_column_double(stmt, 2);
     bookmark->y    = sqlite3_column_double(stmt, 3);
     bookmark->x    = MAX(DBL_MIN, bookmark->x);
-    bookmark->y    = MAX(DBL_MIN, bookmark->y);
+    /* a negative position is the top of the page */
+    bookmark->y = bookmark->y < 0 ? bookmark->y : MAX(DBL_MIN, bookmark->y);
 
     girara_list_append(target_list, bookmark);
   }

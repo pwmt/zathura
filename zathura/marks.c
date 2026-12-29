@@ -149,8 +149,9 @@ static void mark_add(zathura_t* zathura, int key) {
   }
 
   unsigned int page_id = zathura_document_widget_get_current_page_number(zathura->ui.document_widget);
-  double position_x    = zathura_document_widget_get_position_x(zathura->ui.document_widget);
-  double position_y    = zathura_document_widget_get_position_y(zathura->ui.document_widget);
+  double position_x    = 0;
+  double position_y    = 0;
+  zathura_document_widget_get_stored_position(zathura->ui.document_widget, &position_x, &position_y);
 
   double zoom = zathura_document_widget_get_zoom(zathura->ui.document_widget);
 
@@ -197,7 +198,7 @@ static void mark_evaluate(zathura_t* zathura, int key) {
       zathura_document_widget_adjust_view(zathura->ui.document_widget);
       zathura_document_widget_render_all(zathura->ui.document_widget);
 
-      page_set(zathura, mark->page, mark->position_x, mark->position_y, false);
+      page_set_stored(zathura, mark->page, mark->position_x, mark->position_y);
       zathura_jumplist_add(zathura);
 
       return;

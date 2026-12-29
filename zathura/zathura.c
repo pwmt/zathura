@@ -1401,6 +1401,7 @@ bool document_open(zathura_t* zathura, const char* path, const char* uri, const 
   if (file_info.current_page == page && (file_info.position_x != 0 || file_info.position_y != 0)) {
     position_x = file_info.position_x;
     position_y = file_info.position_y;
+    zathura_document_widget_resolve_stored_position(widget, page, &position_x, &position_y);
   }
   zathura_document_widget_set_position(widget, position_x, position_y);
   bool show_signature_information = false;
@@ -1586,10 +1587,9 @@ zathura_fileinfo_t zathura_get_fileinfo(zathura_t* zathura) {
       .pages_per_row          = zathura_document_widget_get_pages_per_row(document_widget),
       .first_page_column_list = NULL,
       .page_right_to_left     = false,
-      .position_x             = zathura_document_widget_get_position_x(document_widget),
-      .position_y             = zathura_document_widget_get_position_y(document_widget),
   };
 
+  zathura_document_widget_get_stored_position(document_widget, &file_info.position_x, &file_info.position_y);
   girara_setting_get(zathura->ui.session, "first-page-column", &file_info.first_page_column_list);
   gboolean right_to_left = false;
   g_object_get(document_widget, "pages-right-to-left", &right_to_left, NULL);
@@ -1729,12 +1729,6 @@ bool page_set(zathura_t* zathura, unsigned int page_id, double position_x, doubl
   zathura_document_widget_set_current_page_number(zathura->ui.document_widget, page_id);
   zathura_document_widget_update_mode(ZATHURA_DOCUMENT_WIDGET(zathura->ui.document_widget));
 
-  bool continuous_hist_save = false;
-  girara_setting_get(zathura->ui.session, "continuous-hist-save", &continuous_hist_save);
-  if (continuous_hist_save) {
-    save_fileinfo_to_db(zathura);
-  }
-
   // convert page-relative positions to document-relative positions
   ZathuraDocumentWidget* widget = zathura->ui.document_widget;
   if (page_relative) {
@@ -1746,7 +1740,22 @@ bool page_set(zathura_t* zathura, unsigned int page_id, double position_x, doubl
   /* moving the view selects the page at the view center which can differ from the selected page */
   zathura_document_widget_set_current_page_number(widget, page_id);
   statusbar_page_number_update(zathura);
+
+  bool continuous_hist_save = false;
+  girara_setting_get(zathura->ui.session, "continuous-hist-save", &continuous_hist_save);
+  if (continuous_hist_save) {
+    save_fileinfo_to_db(zathura);
+  }
   return ret;
+}
+
+bool page_set_stored(zathura_t* zathura, unsigned int page_id, double position_x, double position_y) {
+  if (!zathura_has_document(zathura)) {
+    return false;
+  }
+
+  zathura_document_widget_resolve_stored_position(zathura->ui.document_widget, page_id, &position_x, &position_y);
+  return page_set(zathura, page_id, position_x, position_y, false);
 }
 
 void statusbar_page_number_update(zathura_t* zathura) {
