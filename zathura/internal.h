@@ -33,8 +33,9 @@ struct zathura_document_information_entry_s {
  */
 const zathura_plugin_t* zathura_document_get_plugin(zathura_document_t* document);
 
-/* Locks/unlocks the document while a page is parsed on first use. */
+/* Locks/unlocks the document while its plugin parses, draws or searches a page. */
 void zathura_document_lock(zathura_document_t* document);
+bool zathura_document_trylock(zathura_document_t* document);
 void zathura_document_unlock(zathura_document_t* document);
 
 /* Parses the page with its plugin on first use, taking the document lock internally. */

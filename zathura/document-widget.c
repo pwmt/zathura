@@ -1351,7 +1351,7 @@ void zathura_document_widget_update_visible_pages(ZathuraDocumentWidget* documen
       girara_list_t* results = NULL;
       g_object_get(G_OBJECT(zathura_page_widget), "search-results", &results, NULL);
       if (results != NULL) {
-        g_object_set(G_OBJECT(zathura_page_widget), "search-current", 0, NULL);
+        g_object_set(G_OBJECT(zathura_page_widget), "search-current", -1, NULL);
       }
     }
   }
@@ -1607,6 +1607,51 @@ unsigned int zathura_document_widget_get_search_result_count(ZathuraDocumentWidg
   }
 
   return count;
+}
+
+static bool search_result_is_visible(ZathuraDocumentWidget* document, unsigned int page, int index) {
+  ZathuraDocumentWidgetPrivate* priv = zathura_document_widget_get_instance_private(document);
+  ZathuraPageWidget* page_widget     = priv->pages[page];
+
+  girara_list_t* results = NULL;
+  g_object_get(G_OBJECT(page_widget), "search-results", &results, NULL);
+  const zathura_rectangle_t* result = girara_list_nth(results, index);
+  const zathura_rectangle_t rect    = zathura_page_widget_recalc_rectangle(page_widget, *result);
+
+  double origin_x         = 0;
+  double origin_y         = 0;
+  unsigned int doc_height = 0;
+  unsigned int doc_width  = 0;
+  zathura_document_widget_get_page_origin(document, page, &origin_x, &origin_y);
+  zathura_document_widget_get_document_size(document, &doc_height, &doc_width);
+
+  const double x = origin_x + (rect.x1 + rect.x2) / 2;
+  const double y = origin_y + (rect.y1 + rect.y2) / 2;
+  return fabs(x - priv->position_x * doc_width) <= priv->view_width / 2.0 &&
+         fabs(y - priv->position_y * doc_height) <= priv->view_height / 2.0;
+}
+
+void zathura_document_widget_take_current_search_result(ZathuraDocumentWidget* document, unsigned int* page,
+                                                        int* index) {
+  g_return_if_fail(document != NULL && page != NULL && index != NULL);
+
+  ZathuraDocumentWidgetPrivate* priv = zathura_document_widget_get_instance_private(document);
+  const unsigned int number_of_pages = zathura_document_get_number_of_pages(priv->document);
+  for (unsigned int i = 0; i < number_of_pages; ++i) {
+    ZathuraPageWidget* page_widget = zathura_document_widget_get_page(document, i);
+    if (page_widget != NULL) {
+      int current = 0;
+      int length  = 0;
+      g_object_get(G_OBJECT(page_widget), "search-current", &current, "search-length", &length, NULL);
+      if (current >= 0 && current < length) {
+        if (i == priv->current_page_number || search_result_is_visible(document, i, current)) {
+          *page  = i;
+          *index = current;
+        }
+        g_object_set(G_OBJECT(page_widget), "search-current", -1, NULL);
+      }
+    }
+  }
 }
 
 void zathura_document_widget_compute_layout(ZathuraDocumentWidget* document) {
