@@ -50,7 +50,7 @@ typedef struct zathura_document_widget_private_s {
   unsigned int view_height;          /**< height of current viewport */
   double position_x;                 /**< X adjustment */
   double position_y;                 /**< Y adjustment */
-  bool align_page;                   /**< Align the page once the size of the view is known */
+  bool keep_center;                  /**< The page is not aligned, even if it looks so in a larger view */
   int alloc_width;
   int alloc_height;
 
@@ -520,6 +520,8 @@ static void cb_adjustment_value_changed(GtkAdjustment* adjustment, ZathuraDocume
     return;
   }
 
+  ZathuraDocumentWidgetPrivate* priv = zathura_document_widget_get_instance_private(document);
+  priv->keep_center                  = false;
   store_adjustment_position(document, adjustment);
   /* Application page selection observes the synchronized position before visibility is updated. */
   g_signal_emit(document, signals[POSITION_CHANGED], 0);
@@ -860,9 +862,19 @@ static void get_default_position(ZathuraDocumentWidget* document, bool mode_tran
 
   page_number_to_position(document, zathura_document_widget_get_current_page_number(document), 0.5,
                           vertical_center ? 0.5 : 0.0, x, y);
-  if (zoom_center || priv->adjust_mode == ZATHURA_ADJUST_BESTFIT || priv->adjust_mode == ZATHURA_ADJUST_WIDTH) {
+  if (x != NULL &&
+      (zoom_center || priv->adjust_mode == ZATHURA_ADJUST_BESTFIT || priv->adjust_mode == ZATHURA_ADJUST_WIDTH)) {
     *x = 0.5;
   }
+}
+
+/* true if the view shows the current page at its default height */
+static bool page_is_aligned(ZathuraDocumentWidget* document) {
+  ZathuraDocumentWidgetPrivate* priv = zathura_document_widget_get_instance_private(document);
+
+  double y = 0.5;
+  get_default_position(document, false, NULL, &y);
+  return !priv->keep_center && zathura_adjustment_value_matches_ratio(priv->vadjustment, y);
 }
 
 /* Called after the bounds and viewport size have been updated, before placing the grid. */
@@ -882,6 +894,7 @@ static void apply_pending_page_anchor(ZathuraDocumentWidget* document) {
   zathura_adjustment_set_value_from_ratio(priv->vadjustment, y);
   priv->position_x          = zathura_adjustment_get_ratio(priv->hadjustment);
   priv->position_y          = zathura_adjustment_get_ratio(priv->vadjustment);
+  priv->keep_center         = false;
   priv->mode_change_pending = false;
   if (priv->zathura->ui.document_widget == document) {
     statusbar_page_number_update(priv->zathura);
@@ -917,11 +930,6 @@ void zathura_document_widget_configure_viewport(ZathuraDocumentWidget* document,
   priv->view_width  = width;
   priv->view_height = height;
 
-  if (priv->align_page && height) {
-    priv->align_page = false;
-    get_default_position(document, false, &priv->position_x, &priv->position_y);
-  }
-
   const double x = priv->position_x;
   const double y = priv->position_y;
 
@@ -953,10 +961,18 @@ static void zathura_document_widget_size_allocate(GtkWidget* widget, int width, 
     priv->alloc_height = height;
 
     if (size_changed) {
+      /* the page can look aligned at the new size, so only check again after the view was moved */
+      priv->keep_center = !page_is_aligned(document);
+
       /* Fitting needs the new dimensions before adjustments are configured below. */
       priv->view_height = height;
       priv->view_width  = width;
       zathura_document_widget_adjust_view(document);
+
+      /* the position marks the center of the view, so an aligned page needs a new one */
+      if (!priv->keep_center) {
+        get_default_position(document, false, NULL, &priv->position_y);
+      }
 
       /* the scale settled and the zoom is now fit so release the held render in this same frame */
       if (priv->zathura->sync.initial_render_held == true && priv->zathura->sync.scale_settled == true) {
@@ -2114,7 +2130,7 @@ void zathura_document_widget_set_position(ZathuraDocumentWidget* widget, double 
     apply_pending_page_anchor(widget);
   }
 
-  priv->align_page = position_y < 0 && !priv->view_height;
+  priv->keep_center = false;
 
   double default_x = 0.5, default_y = 0.5;
   get_default_position(widget, false, &default_x, &default_y);
