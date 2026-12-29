@@ -108,6 +108,9 @@ bool sc_adjust_window(girara_session_t* session, girara_argument_t* argument, gi
   g_return_val_if_fail(session->global.data != NULL, false);
   zathura_t* zathura = session->global.data;
   g_return_val_if_fail(argument != NULL, false);
+  if (!zathura_has_document(zathura)) {
+    return false;
+  }
 
   if (argument->n < ZATHURA_ADJUST_NONE || argument->n >= ZATHURA_ADJUST_MODE_NUMBER) {
     girara_error("Invalid adjust mode: %d", argument->n);
@@ -115,8 +118,26 @@ bool sc_adjust_window(girara_session_t* session, girara_argument_t* argument, gi
   } else {
     girara_debug("Setting adjust mode to: %d", argument->n);
 
-    zathura_document_widget_set_adjust_mode(zathura->ui.document_widget, argument->n);
-    zathura_document_widget_adjust_view(zathura->ui.document_widget);
+    ZathuraDocumentWidget* widget = zathura->ui.document_widget;
+    const zathura_place_t place   = zathura_document_widget_get_place(widget);
+    const bool fitted = place.y < 0 && zathura_document_widget_get_adjust_mode(widget) == ZATHURA_ADJUST_BESTFIT;
+
+    /* remember the shown place because fitting the page moves the view */
+    zathura_place_t* old_place = &zathura->shortcut.adjust_window.place;
+    if (argument->n == ZATHURA_ADJUST_BESTFIT && !fitted) {
+      *old_place = place;
+    }
+
+    zathura_document_widget_set_adjust_mode(widget, argument->n);
+    zathura_document_widget_adjust_view(widget);
+
+    if (argument->n == ZATHURA_ADJUST_BESTFIT) {
+      page_set(zathura, place.page, -1, -1, false);
+    } else if (argument->n == ZATHURA_ADJUST_WIDTH) {
+      /* a fitted page goes back to the place it was fitted from, an aligned page stays aligned */
+      const double y = fitted && old_place->page == place.page ? old_place->y : place.y;
+      page_set(zathura, place.page, -1, y, true);
+    }
   }
 
   return false;
@@ -216,9 +237,9 @@ bool sc_copy_filepath(girara_session_t* session, girara_argument_t* UNUSED(argum
 bool apply_equal_page_mode(zathura_t* zathura, zathura_equal_mode_t mode) {
   g_return_val_if_fail(zathura_has_document(zathura), false);
 
+  const zathura_place_t place = zathura_document_widget_get_place(zathura->ui.document_widget);
   zathura_document_widget_set_equal_mode(zathura->ui.document_widget, mode);
-  refresh_view(zathura);
-  return true;
+  return page_set(zathura, place.page, place.x, place.y, true);
 }
 
 bool sc_equal_page_mode(girara_session_t* session, girara_argument_t* argument, girara_event_t* UNUSED(event),
@@ -523,13 +544,32 @@ bool sc_reload(girara_session_t* session, girara_argument_t* UNUSED(argument), g
   return opened;
 }
 
+/* fit the pages after a rotation and keep the place in the current page */
+static void update_rotated_view(zathura_t* zathura, zathura_place_t place, unsigned int angle) {
+  ZathuraDocumentWidget* widget = zathura->ui.document_widget;
+
+  /* fitting needs the size of the rotated pages */
+  zathura_document_widget_compute_layout(widget);
+  zathura_document_widget_adjust_view(widget);
+  zathura_document_widget_render_all(widget);
+
+  /* the place turns with the page, an aligned page stays aligned */
+  const bool aligned = place.y < 0;
+  double x           = place.x >= 0 ? place.x : 0.5;
+  double y           = MIN(place.y, 1.0);
+  for (; angle > 0; angle -= 90) {
+    const double old_x = x;
+    x                  = 1.0 - y;
+    y                  = old_x;
+  }
+  page_set(zathura, place.page, aligned ? -1 : x, aligned ? -1 : y, true);
+}
+
 bool sc_rotate(girara_session_t* session, girara_argument_t* argument, girara_event_t* UNUSED(event), unsigned int t) {
   g_return_val_if_fail(session != NULL, false);
   g_return_val_if_fail(session->global.data != NULL, false);
   zathura_t* zathura = session->global.data;
   g_return_val_if_fail(zathura_has_document(zathura), false);
-
-  const unsigned int page_number = zathura_document_widget_get_current_page_number(zathura->ui.document_widget);
 
   unsigned int angle = 90;
   if (argument && argument->n == ROTATE_CCW) {
@@ -537,19 +577,13 @@ bool sc_rotate(girara_session_t* session, girara_argument_t* argument, girara_ev
   }
 
   /* update rotate value */
-  t                     = (t == 0) ? 1 : t;
-  unsigned int rotation = zathura_document_widget_get_rotation(zathura->ui.document_widget);
-  zathura_document_widget_set_rotation(zathura->ui.document_widget, (rotation + angle * t) % 360);
+  t     = (t == 0) ? 1 : t % 4;
+  angle = (angle * t) % 360;
 
-  /* update scale */
-  girara_argument_t new_argument = {.n    = zathura_document_widget_get_adjust_mode(zathura->ui.document_widget),
-                                    .data = NULL};
-  sc_adjust_window(zathura->ui.session, &new_argument, NULL, 0);
-
-  /* render all pages again */
-  zathura_document_widget_render_all(zathura->ui.document_widget);
-
-  page_set(zathura, page_number, -1, -1, false);
+  const zathura_place_t place = zathura_document_widget_get_place(zathura->ui.document_widget);
+  const unsigned int rotation = zathura_document_widget_get_rotation(zathura->ui.document_widget);
+  zathura_document_widget_set_rotation(zathura->ui.document_widget, (rotation + angle) % 360);
+  update_rotated_view(zathura, place, angle);
 
   return false;
 }
@@ -561,29 +595,21 @@ bool sc_page_rotate(girara_session_t* session, girara_argument_t* argument, gira
   zathura_t* zathura = session->global.data;
   g_return_val_if_fail(zathura_has_document(zathura), false);
 
-  const unsigned int page_number = zathura_document_widget_get_current_page_number(zathura->ui.document_widget);
-
   unsigned int angle = 90;
   if (argument && argument->n == ROTATE_CCW) {
     angle = 270;
   }
 
   /* update rotate value */
-  t                       = (t == 0) ? 1 : t;
-  ZathuraPageWidget* page = zathura_document_widget_ensure_page(zathura->ui.document_widget, page_number);
+  t     = (t == 0) ? 1 : t % 4;
+  angle = (angle * t) % 360;
+
+  const zathura_place_t place = zathura_document_widget_get_place(zathura->ui.document_widget);
+  ZathuraPageWidget* page     = zathura_document_widget_ensure_page(zathura->ui.document_widget, place.page);
   g_return_val_if_fail(page != NULL, false);
-  unsigned int rotation = zathura_page_widget_get_rotation(page);
-  zathura_page_widget_set_rotation(page, (rotation + angle * t) % 360);
-
-  /* update scale */
-  girara_argument_t new_argument = {.n    = zathura_document_widget_get_adjust_mode(zathura->ui.document_widget),
-                                    .data = NULL};
-  sc_adjust_window(zathura->ui.session, &new_argument, NULL, 0);
-
-  /* render all pages again */
-  zathura_document_widget_render_all(zathura->ui.document_widget);
-
-  page_set(zathura, page_number, -1, -1, false);
+  const unsigned int rotation = zathura_page_widget_get_rotation(page);
+  zathura_page_widget_set_rotation(page, (rotation + angle) % 360);
+  update_rotated_view(zathura, place, angle);
 
   return false;
 }
@@ -1349,8 +1375,6 @@ bool sc_toggle_page_mode(girara_session_t* session, girara_argument_t* UNUSED(ar
     return false;
   }
 
-  unsigned int page_id = zathura_document_widget_get_current_page_number(zathura->ui.document_widget);
-
   unsigned int pages_per_row = 1;
   girara_setting_get(zathura->ui.session, "pages-per-row", &pages_per_row);
 
@@ -1362,11 +1386,6 @@ bool sc_toggle_page_mode(girara_session_t* session, girara_argument_t* UNUSED(ar
   }
 
   girara_setting_set(zathura->ui.session, "pages-per-row", &value);
-  zathura_document_widget_adjust_view(zathura->ui.document_widget);
-
-  page_set(zathura, page_id, -1, -1, false);
-  zathura_document_widget_render_all(zathura->ui.document_widget);
-  refresh_view(zathura);
 
   return true;
 }
@@ -1437,13 +1456,25 @@ bool sc_toggle_presentation(girara_session_t* session, girara_argument_t* UNUSED
     gtk_window_unfullscreen(GTK_WINDOW(session->gtk.window));
 
     /* reset zoom */
+    zathura_document_widget_set_adjust_mode(zathura->ui.document_widget,
+                                            zathura->shortcut.toggle_presentation_mode.adjust_mode);
     zathura_document_widget_set_zoom(zathura->ui.document_widget, zathura->shortcut.toggle_presentation_mode.zoom);
     zathura_document_widget_render_all(zathura->ui.document_widget);
-    refresh_view(zathura);
+
+    /* go back to the old place unless another page was selected */
+    const zathura_place_t place = zathura->shortcut.toggle_presentation_mode.place;
+    const unsigned int page     = zathura_document_widget_get_current_page_number(zathura->ui.document_widget);
+    const bool same_page        = page == place.page;
+    page_set(zathura, page, same_page ? place.x : -1, same_page ? place.y : -1, true);
 
     /* set mode */
     girara_mode_set(session, zathura->modes.normal);
   } else if (old_mode == zathura->modes.normal) {
+    zathura_inputbar_restore_adjust_mode(zathura);
+
+    /* back up place in the page */
+    zathura->shortcut.toggle_presentation_mode.place = zathura_document_widget_get_place(zathura->ui.document_widget);
+
     /* backup pages per row */
     girara_setting_get(session, "pages-per-row", &zathura->shortcut.toggle_presentation_mode.pages);
 
@@ -1456,6 +1487,8 @@ bool sc_toggle_presentation(girara_session_t* session, girara_argument_t* UNUSED
 
     /* back up zoom */
     zathura->shortcut.toggle_presentation_mode.zoom = zathura_document_widget_get_zoom(zathura->ui.document_widget);
+    zathura->shortcut.toggle_presentation_mode.adjust_mode =
+        zathura_document_widget_get_adjust_mode(zathura->ui.document_widget);
 
     // backup layout mode
     g_object_get(zathura->ui.document_widget, "layout-mode", &zathura->shortcut.toggle_presentation_mode.layout_mode,
@@ -1505,6 +1538,7 @@ bool sc_toggle_single_page_mode(girara_session_t* session, girara_argument_t* UN
     return false;
   }
 
+  const zathura_place_t place = zathura_document_widget_get_place(zathura->ui.document_widget);
   document_widget_mode_t old_mode;
   g_object_get(zathura->ui.document_widget, "layout-mode", &old_mode, NULL);
   if (old_mode == DOCUMENT_WIDGET_SINGLE) {
@@ -1515,6 +1549,7 @@ bool sc_toggle_single_page_mode(girara_session_t* session, girara_argument_t* UN
     const unsigned int pages_per_row = 1;
     girara_setting_set(zathura->ui.session, "pages-per-row", &pages_per_row);
   }
+  page_set(zathura, place.page, place.x, place.y, true);
 
   return true;
 }
@@ -1639,8 +1674,9 @@ bool sc_zoom_page(girara_session_t* session, girara_argument_t* argument, girara
   unsigned int value = 1;
   girara_setting_get(zathura->ui.session, "zoom-step", &value);
 
-  unsigned int current_page = zathura_document_widget_get_current_page_number(zathura->ui.document_widget);
-  ZathuraPageWidget* page   = zathura_document_widget_ensure_page(zathura->ui.document_widget, current_page);
+  const zathura_place_t place     = zathura_document_widget_get_place(zathura->ui.document_widget);
+  const unsigned int current_page = place.page;
+  ZathuraPageWidget* page         = zathura_document_widget_ensure_page(zathura->ui.document_widget, current_page);
   g_return_val_if_fail(page != NULL, false);
 
   const int nt           = (t == 0) ? 1 : t;
@@ -1684,7 +1720,7 @@ bool sc_zoom_page(girara_session_t* session, girara_argument_t* argument, girara
 
   girara_debug("Re-rendering with page %u new zoom level %0.2f.", current_page, new_zoom);
   zathura_document_widget_render_all(zathura->ui.document_widget);
-  refresh_view(zathura);
+  page_set(zathura, place.page, place.x, place.y, true);
 
   return false;
 }

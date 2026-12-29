@@ -230,6 +230,7 @@ void cb_page_layout_value_changed(girara_session_t* session, const char* name, g
   girara_setting_get(zathura->ui.session, "page-right-to-left", &page_right_to_left);
 
   ZathuraDocumentWidget* document_widget = ZATHURA_DOCUMENT_WIDGET(zathura->ui.document_widget);
+  const zathura_place_t place            = zathura_document_widget_get_place(document_widget);
   zathura_document_widget_set_page_layout(document_widget, page_v_padding, page_h_padding, pages_per_row,
                                           first_page_column);
 
@@ -240,13 +241,8 @@ void cb_page_layout_value_changed(girara_session_t* session, const char* name, g
 
   zathura_document_widget_refresh_layout(document_widget);
 
-  /* padding/column changes shift each page's relative position, so re-anchor on the current page;
-     otherwise its stale ratio leaves it off-screen and unrendered until the next manual scroll */
-  const unsigned int current_page = zathura_document_widget_get_current_page_number(zathura->ui.document_widget);
-  double anchor_x = 0.0, anchor_y = 0.0;
-  page_number_to_position(zathura->ui.document_widget, current_page, 0.5, 0.5, &anchor_x, &anchor_y);
-  zathura_document_widget_set_position(document_widget, anchor_x, anchor_y);
-  refresh_view(zathura);
+  /* the new layout moves the pages, so go back to the same place */
+  page_set(zathura, place.page, place.x, place.y, true);
 }
 
 void cb_index_row_activated(GtkListView* view, guint position, void* data) {
