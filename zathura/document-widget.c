@@ -46,6 +46,8 @@ typedef struct zathura_document_widget_private_s {
   unsigned int page_v_padding;       /**< padding between pages */
   unsigned int page_h_padding;       /**< padding between pages */
   zathura_adjust_mode_t adjust_mode; /**< Adjust mode (best-fit, width) */
+  zathura_equal_mode_t equal_mode;   /**< Page mode (equal width, equal height) */
+  double equal_size;                 /**< Width or height that all pages have in the page mode */
   unsigned int view_width;           /**< width of current viewport */
   unsigned int view_height;          /**< height of current viewport */
   double position_x;                 /**< X adjustment */
@@ -2028,6 +2030,18 @@ void zathura_document_widget_set_adjust_mode(ZathuraDocumentWidget* document, za
   priv->adjust_mode                  = mode;
 }
 
+/* zoom that gives a page the same size as the others in the page mode */
+static double get_equal_zoom(ZathuraDocumentWidgetPrivate* priv, zathura_page_t* page) {
+  switch (priv->equal_mode) {
+  case ZATHURA_EQUAL_WIDTH:
+    return priv->equal_size / zathura_page_get_width(page);
+  case ZATHURA_EQUAL_HEIGHT:
+    return priv->equal_size / zathura_page_get_height(page);
+  default:
+    return 1.0;
+  }
+}
+
 bool zathura_document_widget_adjust_view(ZathuraDocumentWidget* widget) {
   g_return_val_if_fail(ZATHURA_IS_DOCUMENT_WIDGET(widget), false);
   zathura_document_t* document = zathura_document_widget_get_document(widget);
@@ -2133,33 +2147,54 @@ void zathura_document_widget_set_position(ZathuraDocumentWidget* widget, double 
 void zathura_document_widget_set_equal_mode(ZathuraDocumentWidget* widget, zathura_equal_mode_t mode) {
   g_return_if_fail(ZATHURA_IS_DOCUMENT_WIDGET(widget));
 
-  zathura_document_t* document    = zathura_document_widget_get_document(widget);
-  const unsigned int npag         = zathura_document_get_number_of_pages(document);
-  const unsigned int current_page = zathura_document_widget_get_current_page_number(widget);
-  zathura_page_t* c_page          = zathura_document_get_page(document, current_page);
+  ZathuraDocumentWidgetPrivate* priv = zathura_document_widget_get_instance_private(widget);
+  zathura_document_t* document       = zathura_document_widget_get_document(widget);
+  const unsigned int npag            = zathura_document_get_number_of_pages(document);
+  const unsigned int current_page    = zathura_document_widget_get_current_page_number(widget);
+  zathura_page_t* c_page             = zathura_document_get_page(document, current_page);
 
   girara_debug("Setting page equal mode to: %d", mode);
+  priv->equal_mode = mode;
+  priv->equal_size = mode == ZATHURA_EQUAL_HEIGHT ? zathura_page_get_height(c_page) : zathura_page_get_width(c_page);
   for (unsigned int i = 0; i != npag; i++) {
-    zathura_page_t* page_i         = zathura_document_get_page(document, i);
     ZathuraPageWidget* page_widget = zathura_document_widget_ensure_page(widget, i);
-    if (page_widget == NULL) {
-      continue;
-    }
-
-    switch (mode) {
-    case ZATHURA_EQUAL_WIDTH:
-      zathura_page_widget_set_zoom(page_widget, zathura_page_get_width(c_page) / zathura_page_get_width(page_i));
-      break;
-    case ZATHURA_EQUAL_HEIGHT:
-      zathura_page_widget_set_zoom(page_widget, zathura_page_get_height(c_page) / zathura_page_get_height(page_i));
-      break;
-    default:
-      zathura_page_widget_set_zoom(page_widget, 1.0);
+    if (page_widget != NULL) {
+      zathura_page_widget_set_zoom(page_widget, get_equal_zoom(priv, zathura_document_get_page(document, i)));
     }
   }
 
   zathura_document_widget_render_all(widget);
   gtk_widget_queue_resize(GTK_WIDGET(widget));
+}
+
+void zathura_document_widget_copy_page_views(ZathuraDocumentWidget* document, ZathuraDocumentWidget* source) {
+  g_return_if_fail(ZATHURA_IS_DOCUMENT_WIDGET(document) && ZATHURA_IS_DOCUMENT_WIDGET(source));
+
+  ZathuraDocumentWidgetPrivate* priv        = zathura_document_widget_get_instance_private(document);
+  ZathuraDocumentWidgetPrivate* source_priv = zathura_document_widget_get_instance_private(source);
+  priv->equal_mode                          = source_priv->equal_mode;
+  priv->equal_size                          = source_priv->equal_size;
+
+  const unsigned int number_of_pages = zathura_document_get_number_of_pages(priv->document);
+  for (unsigned int i = 0; i < number_of_pages; ++i) {
+    double zoom                   = get_equal_zoom(priv, zathura_document_get_page(priv->document, i));
+    unsigned int rotation         = 0;
+    ZathuraPageWidget* old_widget = zathura_document_widget_get_page(source, i);
+    if (old_widget != NULL) {
+      /* the size of the page can be different now, so only keep the zoom that was added to the page mode */
+      zoom *= zathura_page_widget_get_zoom(old_widget) /
+              get_equal_zoom(source_priv, zathura_document_get_page(source_priv->document, i));
+      rotation = zathura_page_widget_get_rotation(old_widget);
+    }
+
+    if (zathura_document_widget_get_page(document, i) != NULL || zoom != 1.0 || rotation != 0) {
+      ZathuraPageWidget* page_widget = zathura_document_widget_ensure_page(document, i);
+      zathura_page_widget_set_zoom(page_widget, zoom);
+      zathura_page_widget_set_rotation(page_widget, rotation);
+    }
+  }
+
+  zathura_document_widget_render_all(document);
 }
 
 unsigned int zathura_document_widget_get_current_page_number(ZathuraDocumentWidget* document) {
