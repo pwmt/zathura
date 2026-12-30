@@ -110,6 +110,8 @@ static void set_hovered_link(ZathuraPageWidget* page, zathura_link_t* link);
 static void cb_update_surface(ZathuraRenderRequest* request, cairo_surface_t* surface, void* data);
 static void cb_render_failed(ZathuraRenderRequest* request, ZathuraPageWidget* widget);
 static void cb_cache_added(ZathuraRenderRequest* request, void* data);
+static gboolean cb_zathura_page_widget_query_tooltip(GtkWidget* widget, int x, int y, gboolean keyboard_mode,
+                                                     GtkTooltip* tooltip, gpointer data);
 static void cb_cache_invalidated(ZathuraRenderRequest* request, void* data);
 static bool surface_small_enough(cairo_surface_t* surface, size_t max_size, GdkTexture* old);
 static cairo_surface_t* draw_thumbnail_image(cairo_surface_t* surface, size_t max_size);
@@ -279,6 +281,10 @@ static void zathura_page_widget_init(ZathuraPageWidget* widget) {
   g_signal_connect(click, "pressed", G_CALLBACK(cb_zathura_page_widget_button_press_event), widget);
   g_signal_connect(click, "released", G_CALLBACK(cb_zathura_page_widget_button_release_event), widget);
   gtk_widget_add_controller(GTK_WIDGET(widget), GTK_EVENT_CONTROLLER(click));
+
+  /* text of annotations */
+  gtk_widget_set_has_tooltip(GTK_WIDGET(widget), TRUE);
+  g_signal_connect(widget, "query-tooltip", G_CALLBACK(cb_zathura_page_widget_query_tooltip), NULL);
 
   GtkEventController* motion = gtk_event_controller_motion_new();
   g_signal_connect(motion, "motion", G_CALLBACK(cb_zathura_page_widget_motion_notify), widget);
@@ -1041,6 +1047,13 @@ static void rotate_point(ZathuraPageWidget* widget, double orig_x, double orig_y
   }
 }
 
+girara_list_t* zathura_page_widget_get_selection(ZathuraPageWidget* widget) {
+  g_return_val_if_fail(widget != NULL, NULL);
+
+  ZathuraPageWidgetPrivate* priv = zathura_page_widget_get_instance_private(widget);
+  return priv->selection.draw == true ? priv->selection.list : NULL;
+}
+
 void zathura_page_widget_clear_selection(ZathuraPageWidget* widget) {
   g_return_if_fail(widget != NULL);
 
@@ -1562,4 +1575,30 @@ zathura_rectangle_t zathura_page_widget_recalc_rectangle(ZathuraPageWidget* widg
   tmp.y2 *= scale;
 
   return tmp;
+}
+
+static gboolean cb_zathura_page_widget_query_tooltip(GtkWidget* widget, int x, int y, gboolean keyboard_mode,
+                                                     GtkTooltip* tooltip, gpointer UNUSED(data)) {
+  ZathuraPageWidget* page_widget = ZATHURA_PAGE_WIDGET(widget);
+  ZathuraPageWidgetPrivate* priv = zathura_page_widget_get_instance_private(page_widget);
+  if (keyboard_mode == TRUE || priv->page == NULL) {
+    return FALSE;
+  }
+
+  girara_list_t* annotations = zathura_page_get_annotation_texts(priv->page);
+  for (size_t i = 0; annotations != NULL && i < girara_list_size(annotations); ++i) {
+    const zathura_annotation_t* annotation = girara_list_nth(annotations, i);
+    const size_t n_rects                   = annotation->n_quads != 0 ? annotation->n_quads : 1;
+    for (size_t n = 0; n < n_rects; ++n) {
+      const zathura_rectangle_t rect = zathura_page_widget_recalc_rectangle(
+          page_widget, annotation->n_quads != 0 ? annotation->quads[n] : annotation->rect);
+      if (x >= rect.x1 && x <= rect.x2 && y >= rect.y1 && y <= rect.y2) {
+        const GdkRectangle area = {rect.x1, rect.y1, rect.x2 - rect.x1, rect.y2 - rect.y1};
+        gtk_tooltip_set_text(tooltip, annotation->contents);
+        gtk_tooltip_set_tip_area(tooltip, &area);
+        return TRUE;
+      }
+    }
+  }
+  return FALSE;
 }

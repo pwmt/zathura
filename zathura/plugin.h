@@ -36,6 +36,13 @@ G_DEFINE_AUTOPTR_CLEANUP_FUNC(zathura_plugin_manager_t, zathura_plugin_manager_f
 void zathura_plugin_manager_set_dir(zathura_plugin_manager_t* plugin_manager, const char* dir);
 
 /**
+ * Remove all plugin directories, including the default ones
+ *
+ * @param plugin_manager The plugin manager
+ */
+void zathura_plugin_manager_clear_dirs(zathura_plugin_manager_t* plugin_manager);
+
+/**
  * Loads all plugins available in the previously given directories
  *
  * @param plugin_manager The plugin manager

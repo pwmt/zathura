@@ -28,6 +28,23 @@
 #include "synctex.h"
 #include "dbus-interface.h"
 
+gboolean cb_close_request(GtkWindow* UNUSED(window), zathura_t* zathura) {
+  zathura_document_t* document =
+      zathura != NULL && zathura_has_document(zathura) ? zathura_get_document(zathura) : NULL;
+
+  /* warn once; saving or changing the annotations again resets the warning */
+  if (zathura_document_is_modified(document) == true && zathura_document_get_close_warned(document) == false) {
+    zathura_document_set_close_warned(document, true);
+    girara_notify(zathura->ui.session, GIRARA_ERROR,
+                  _("The document has unsaved annotations. Use :write to save them, or close the window again to "
+                    "discard them."));
+    return TRUE;
+  }
+
+  cb_destroy(NULL, zathura);
+  return TRUE;
+}
+
 void cb_destroy(GtkWidget* widget, zathura_t* zathura) {
   /* hide the window on quit while the cleanup runs */
   if (widget == NULL && zathura != NULL && zathura->ui.session != NULL && zathura->ui.session->gtk.window != NULL) {
@@ -798,6 +815,10 @@ gboolean cb_drop_file(GtkDropTarget* UNUSED(self), const GValue* value, double U
 
   g_autofree char* path = g_file_get_path(G_FILE(file->data));
   if (path == NULL) {
+    return FALSE;
+  }
+
+  if (zathura_unsaved_changes_warn(zathura) == true) {
     return FALSE;
   }
 

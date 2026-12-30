@@ -125,6 +125,22 @@ ZATHURA_PLUGIN_API void zathura_document_set_data(zathura_document_t* document, 
 ZATHURA_PLUGIN_API zathura_error_t zathura_document_save_as(zathura_document_t* document, const char* path);
 
 /**
+ * Whether the document was changed in memory, e.g. by annotating it, and not saved since
+ *
+ * @param document The document
+ * @return true if there are unsaved changes
+ */
+ZATHURA_PLUGIN_API bool zathura_document_is_modified(zathura_document_t* document);
+
+/**
+ * Mark the document as changed or saved
+ *
+ * @param document The document
+ * @param modified Whether there are unsaved changes
+ */
+ZATHURA_PLUGIN_API void zathura_document_set_modified(zathura_document_t* document, bool modified);
+
+/**
  * Generate the document index
  *
  * @param document The document object
@@ -170,5 +186,25 @@ ZATHURA_PLUGIN_API girara_list_t* zathura_document_get_information(zathura_docum
                                                                    zathura_error_t* error);
 
 G_DEFINE_AUTOPTR_CLEANUP_FUNC(zathura_document_t, zathura_document_free)
+
+/**
+ * Whether the user has been warned that closing discards the changes.
+ */
+bool zathura_document_get_close_warned(zathura_document_t* document);
+
+/**
+ * Remember that the user has been warned. Changing or saving the document resets it.
+ */
+void zathura_document_set_close_warned(zathura_document_t* document, bool warned);
+
+/**
+ * Whether the path refers to the opened file.
+ */
+bool zathura_document_is_opened_file(zathura_document_t* document, const char* path);
+
+/**
+ * Whether the opened file has been changed by someone else since it was read or written.
+ */
+bool zathura_document_changed_on_disk(zathura_document_t* document);
 
 #endif // DOCUMENT_H
