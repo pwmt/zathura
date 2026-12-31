@@ -269,6 +269,10 @@ struct zathura_s {
       bool is_status_bar_visible;
       document_widget_mode_t layout_mode;
     } toggle_presentation_mode;
+
+    struct {
+      girara_mode_t mode; /**< Mode the index was opened from */
+    } toggle_index;
   } shortcut;
 
   /**

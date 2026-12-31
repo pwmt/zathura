@@ -678,6 +678,14 @@ void zathura_document_widget_set_adjust_mode(ZathuraDocumentWidget* document, za
 void zathura_document_widget_set_equal_mode(ZathuraDocumentWidget* widget, zathura_equal_mode_t mode);
 
 /**
+ * Take over the page mode and the zoom and rotation of single pages.
+ *
+ * @param document Document widget with the new version of the document
+ * @param source Document widget with the old version of the document
+ */
+void zathura_document_widget_copy_page_views(ZathuraDocumentWidget* document, ZathuraDocumentWidget* source);
+
+/**
  * Adjust the document zoom to the widget's viewport and adjustment mode.
  *
  * Uses the widget's associated document and layout, including for detached widgets.
