@@ -4,15 +4,16 @@
 
 #include <girara/log.h>
 #include <gio/gio.h>
-#include <stdlib.h>
+#include <string.h>
 
 #include "macros.h"
 
+/* links can lead in a circle */
+#define MAX_LINKS 40
+
 struct zathura_glibfilemonitor_s {
   ZathuraFileMonitor parent;
-  GFileMonitor* monitor;        /**< File monitor */
-  GFileMonitor* target_monitor; /**< Monitor of the file that a link leads to */
-  char* target;                 /**< File that a link leads to */
+  GPtrArray* monitors; /**< Monitors of the file and of all links that lead to it */
 };
 
 G_DEFINE_TYPE(ZathuraGLibFileMonitor, zathura_glibfilemonitor, ZATHURA_TYPE_FILEMONITOR)
@@ -40,53 +41,48 @@ static void file_changed(GFileMonitor* UNUSED(monitor), GFile* file, GFile* UNUS
   }
 }
 
-static GFileMonitor* monitor_new(ZathuraFileMonitor* file_monitor, const char* path, GFileMonitorFlags flags) {
+static void remove_monitor(void* monitor) {
+  /* cancel directly because the current event can still hold a reference */
+  g_file_monitor_cancel(monitor);
+  g_object_unref(monitor);
+}
+
+static void add_monitor(ZathuraFileMonitor* file_monitor, const char* path, GFileMonitorFlags flags) {
   g_autoptr(GFile) file = g_file_new_for_path(path);
   GFileMonitor* monitor = g_file_monitor_file(file, flags, NULL, NULL);
   if (monitor != NULL) {
     g_signal_connect_object(monitor, "changed", G_CALLBACK(file_changed), file_monitor, 0);
+    g_ptr_array_add(ZATHURA_GLIBFILEMONITOR(file_monitor)->monitors, monitor);
   }
-  return monitor;
 }
 
 static void start(ZathuraFileMonitor* file_monitor) {
-  ZathuraGLibFileMonitor* glib_file_monitor = ZATHURA_GLIBFILEMONITOR(file_monitor);
+  g_autofree char* path = g_strdup(zathura_filemonitor_get_filepath(file_monitor));
 
-  const char* file_path = zathura_filemonitor_get_filepath(file_monitor);
-  const bool is_link    = g_file_test(file_path, G_FILE_TEST_IS_SYMLINK);
+  /* every directory in the path can be a link and a link can lead to other links */
+  unsigned int links = 0;
+  for (const char* end = path; end != NULL && links < MAX_LINKS;) {
+    end = strchr(end + 1, G_DIR_SEPARATOR);
 
-  /* install file monitor */
-  glib_file_monitor->monitor =
-      monitor_new(file_monitor, file_path, is_link ? G_FILE_MONITOR_NONE : G_FILE_MONITOR_WATCH_HARD_LINKS);
-
-#ifdef G_OS_UNIX
-  if (is_link) {
-    /* keep the last target while it is missing */
-    char* target = realpath(file_path, NULL);
+    g_autofree char* link   = end != NULL ? g_strndup(path, end - path) : g_strdup(path);
+    g_autofree char* target = g_file_read_link(link, NULL);
     if (target != NULL) {
-      free(glib_file_monitor->target);
-      glib_file_monitor->target = target;
-    }
-    if (glib_file_monitor->target != NULL) {
-      glib_file_monitor->target_monitor =
-          monitor_new(file_monitor, glib_file_monitor->target, G_FILE_MONITOR_WATCH_HARD_LINKS);
-    }
-  }
-#endif
-}
+      add_monitor(file_monitor, link, G_FILE_MONITOR_NONE);
 
-static void clear_monitor(GFileMonitor** monitor) {
-  if (*monitor != NULL) {
-    g_file_monitor_cancel(*monitor);
+      /* continue with the path that the link leads to */
+      g_autofree char* directory = g_path_is_absolute(target) ? g_strdup("") : g_path_get_dirname(link);
+      char* target_path          = g_build_filename(directory, target, end, NULL);
+      g_free(path);
+      end = path = target_path;
+      ++links;
+    }
   }
-  g_clear_object(monitor);
+
+  add_monitor(file_monitor, path, G_FILE_MONITOR_WATCH_HARD_LINKS);
 }
 
 static void stop(ZathuraFileMonitor* file_monitor) {
-  ZathuraGLibFileMonitor* glib_file_monitor = ZATHURA_GLIBFILEMONITOR(file_monitor);
-
-  clear_monitor(&glib_file_monitor->monitor);
-  clear_monitor(&glib_file_monitor->target_monitor);
+  g_ptr_array_set_size(ZATHURA_GLIBFILEMONITOR(file_monitor)->monitors, 0);
 }
 
 static void dispose(GObject* object) {
@@ -96,7 +92,7 @@ static void dispose(GObject* object) {
 }
 
 static void finalize(GObject* object) {
-  free(ZATHURA_GLIBFILEMONITOR(object)->target);
+  g_ptr_array_unref(ZATHURA_GLIBFILEMONITOR(object)->monitors);
 
   G_OBJECT_CLASS(zathura_glibfilemonitor_parent_class)->finalize(object);
 }
@@ -112,7 +108,5 @@ static void zathura_glibfilemonitor_class_init(ZathuraGLibFileMonitorClass* clas
 }
 
 static void zathura_glibfilemonitor_init(ZathuraGLibFileMonitor* glibfilemonitor) {
-  glibfilemonitor->monitor        = NULL;
-  glibfilemonitor->target_monitor = NULL;
-  glibfilemonitor->target         = NULL;
+  glibfilemonitor->monitors = g_ptr_array_new_with_free_func(remove_monitor);
 }
