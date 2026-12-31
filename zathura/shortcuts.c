@@ -108,6 +108,9 @@ bool sc_adjust_window(girara_session_t* session, girara_argument_t* argument, gi
   g_return_val_if_fail(session->global.data != NULL, false);
   zathura_t* zathura = session->global.data;
   g_return_val_if_fail(argument != NULL, false);
+  if (!zathura_has_document(zathura)) {
+    return false;
+  }
 
   if (argument->n < ZATHURA_ADJUST_NONE || argument->n >= ZATHURA_ADJUST_MODE_NUMBER) {
     girara_error("Invalid adjust mode: %d", argument->n);
@@ -214,7 +217,9 @@ bool sc_copy_filepath(girara_session_t* session, girara_argument_t* UNUSED(argum
 }
 
 bool apply_equal_page_mode(zathura_t* zathura, zathura_equal_mode_t mode) {
-  g_return_val_if_fail(zathura_has_document(zathura), false);
+  if (!zathura_has_document(zathura)) {
+    return false;
+  }
 
   zathura_document_widget_set_equal_mode(zathura->ui.document_widget, mode);
   refresh_view(zathura);
@@ -294,7 +299,9 @@ bool sc_goto(girara_session_t* session, girara_argument_t* argument, girara_even
   g_return_val_if_fail(session->global.data != NULL, false);
   zathura_t* zathura = session->global.data;
   g_return_val_if_fail(argument != NULL, false);
-  g_return_val_if_fail(zathura_has_document(zathura), false);
+  if (!zathura_has_document(zathura)) {
+    return false;
+  }
 
   zathura_document_t* document = zathura_get_document(zathura);
 
@@ -426,7 +433,9 @@ bool sc_navigate(girara_session_t* session, girara_argument_t* argument, girara_
   g_return_val_if_fail(session->global.data != NULL, false);
   zathura_t* zathura = session->global.data;
   g_return_val_if_fail(argument != NULL, false);
-  g_return_val_if_fail(zathura_has_document(zathura), false);
+  if (!zathura_has_document(zathura)) {
+    return false;
+  }
 
   zathura_document_t* document = zathura_get_document(zathura);
 
@@ -526,7 +535,9 @@ bool sc_rotate(girara_session_t* session, girara_argument_t* argument, girara_ev
   g_return_val_if_fail(session != NULL, false);
   g_return_val_if_fail(session->global.data != NULL, false);
   zathura_t* zathura = session->global.data;
-  g_return_val_if_fail(zathura_has_document(zathura), false);
+  if (!zathura_has_document(zathura)) {
+    return false;
+  }
 
   const unsigned int page_number = zathura_document_widget_get_current_page_number(zathura->ui.document_widget);
 
@@ -558,7 +569,9 @@ bool sc_page_rotate(girara_session_t* session, girara_argument_t* argument, gira
   g_return_val_if_fail(session != NULL, false);
   g_return_val_if_fail(session->global.data != NULL, false);
   zathura_t* zathura = session->global.data;
-  g_return_val_if_fail(zathura_has_document(zathura), false);
+  if (!zathura_has_document(zathura)) {
+    return false;
+  }
 
   const unsigned int page_number = zathura_document_widget_get_current_page_number(zathura->ui.document_widget);
 
@@ -831,7 +844,9 @@ bool sc_jumplist(girara_session_t* session, girara_argument_t* argument, girara_
   g_return_val_if_fail(session->global.data != NULL, false);
   zathura_t* zathura = session->global.data;
   g_return_val_if_fail(argument != NULL, false);
-  g_return_val_if_fail(zathura_has_document(zathura), false);
+  if (!zathura_has_document(zathura)) {
+    return false;
+  }
 
   /* if no jumps in the jumplist */
   if (!zathura->jumplist.size) {
@@ -867,7 +882,9 @@ bool sc_bisect(girara_session_t* session, girara_argument_t* argument, girara_ev
   g_return_val_if_fail(session->global.data != NULL, false);
   zathura_t* zathura = session->global.data;
   g_return_val_if_fail(argument != NULL, false);
-  g_return_val_if_fail(zathura_has_document(zathura), false);
+  if (!zathura_has_document(zathura)) {
+    return false;
+  }
 
   const unsigned int num_pages = zathura_document_get_number_of_pages(zathura->document);
   const unsigned int cur_page  = zathura_document_widget_get_current_page_number(zathura->ui.document_widget);
@@ -983,6 +1000,9 @@ bool sc_search(girara_session_t* session, girara_argument_t* argument, girara_ev
   g_return_val_if_fail(session != NULL, false);
   g_return_val_if_fail(session->global.data != NULL, false);
   zathura_t* zathura = session->global.data;
+  if (!zathura_has_document(zathura)) {
+    return false;
+  }
 
   return search_document(zathura, argument, false);
 }
@@ -1055,7 +1075,9 @@ bool sc_navigate_index(girara_session_t* session, girara_argument_t* argument, g
   g_return_val_if_fail(session->global.data != NULL, false);
   zathura_t* zathura = session->global.data;
   g_return_val_if_fail(argument != NULL, false);
-  g_return_val_if_fail(zathura_has_document(zathura), false);
+  if (!zathura_has_document(zathura)) {
+    return false;
+  }
 
   if (!zathura->ui.index) {
     return false;
@@ -1543,7 +1565,9 @@ bool sc_zoom(girara_session_t* session, girara_argument_t* argument, girara_even
   g_return_val_if_fail(session->global.data != NULL, false);
   zathura_t* zathura = session->global.data;
   g_return_val_if_fail(argument != NULL, false);
-  g_return_val_if_fail(zathura_has_document(zathura), false);
+  if (!zathura_has_document(zathura)) {
+    return false;
+  }
 
   // Cancel current kinetic scrolling.
   // This makes sure that GtkScrolledWindow's internal scroll state is synced to
@@ -1636,7 +1660,9 @@ bool sc_zoom_page(girara_session_t* session, girara_argument_t* argument, girara
   g_return_val_if_fail(session->global.data != NULL, false);
   zathura_t* zathura = session->global.data;
   g_return_val_if_fail(argument != NULL, false);
-  g_return_val_if_fail(zathura_has_document(zathura), false);
+  if (!zathura_has_document(zathura)) {
+    return false;
+  }
 
   zathura_document_widget_set_adjust_mode(zathura->ui.document_widget, ZATHURA_ADJUST_NONE);
 
@@ -1711,7 +1737,9 @@ bool sc_snap_to_page(girara_session_t* session, girara_argument_t* UNUSED(argume
   g_return_val_if_fail(session != NULL, false);
   g_return_val_if_fail(session->global.data != NULL, false);
   zathura_t* zathura = session->global.data;
-  g_return_val_if_fail(zathura_has_document(zathura), false);
+  if (!zathura_has_document(zathura)) {
+    return false;
+  }
 
   int page = zathura_document_widget_get_current_page_number(zathura->ui.document_widget);
   return page_set(zathura, page, -1, -1, false);

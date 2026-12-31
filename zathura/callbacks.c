@@ -360,32 +360,20 @@ static void cb_password_dialog_hide(GtkWidget* UNUSED(w), void* data) {
   zathura_password_dialog_info_free(data);
 }
 
-static void password_dialog_arm_hide(zathura_password_dialog_info_t* dialog) {
-  if (dialog == NULL || dialog->zathura == NULL || dialog->zathura->ui.session == NULL ||
-      dialog->zathura->ui.session->gtk.dialog == NULL) {
-    return;
-  }
-  g_signal_connect(dialog->zathura->ui.session->gtk.dialog, "hide", G_CALLBACK(cb_password_dialog_hide), dialog);
-}
-
 gboolean document_open_password_dialog(gpointer data) {
   zathura_password_dialog_info_t* dialog = data;
+  girara_session_t* session              = dialog->zathura->ui.session;
 
-  GiraraDialog* widget = girara_dialog(dialog->zathura->ui.session, _("Enter password:"), true);
-  password_dialog_arm_hide(dialog);
-  g_signal_connect(widget, "activate", G_CALLBACK(cb_password_dialog), dialog);
-  return FALSE;
-}
-
-static gboolean password_dialog(gpointer data) {
-  zathura_password_dialog_info_t* dialog = data;
-
-  if (dialog != NULL) {
-    GiraraDialog* widget = girara_dialog(dialog->zathura->ui.session, "Incorrect password. Enter password:", true);
-    password_dialog_arm_hide(dialog);
-    g_signal_connect(widget, "activate", G_CALLBACK(cb_password_dialog), dialog);
+  /* only one dialog can be open */
+  if (session->gtk.dialog != NULL) {
+    zathura_password_dialog_info_free(dialog);
+    return FALSE;
   }
 
+  const char* prompt   = dialog->retry ? _("Incorrect password. Enter password:") : _("Enter password:");
+  GiraraDialog* widget = girara_dialog(session, prompt, true);
+  g_signal_connect(widget, "hide", G_CALLBACK(cb_password_dialog_hide), dialog);
+  g_signal_connect(widget, "activate", G_CALLBACK(cb_password_dialog), dialog);
   return FALSE;
 }
 
@@ -399,7 +387,8 @@ gboolean cb_password_dialog(GiraraDialog* inputbar, const char* input, void* dat
 
   // No or empty password: ask again
   if (input == NULL || strlen(input) == 0) {
-    g_idle_add(password_dialog, g_steal_pointer(&dialog));
+    dialog->retry = true;
+    g_idle_add(document_open_password_dialog, g_steal_pointer(&dialog));
     return false;
   }
 
@@ -413,14 +402,10 @@ gboolean cb_password_dialog(GiraraDialog* inputbar, const char* input, void* dat
     file_info = zathura_get_fileinfo(dialog->zathura);
   }
 
-  /* try to open document again */
+  /* try to open document again, a wrong password opens the next dialog */
   const int page_number = reloading ? ZATHURA_PAGE_NUMBER_UNSPECIFIED : dialog->page_number;
-  const bool opened =
-      document_open(dialog->zathura, dialog->path, dialog->uri, input, page_number, reloading ? &file_info : NULL);
+  document_open(dialog->zathura, dialog->path, dialog->uri, input, page_number, reloading ? &file_info : NULL);
   g_free(file_info.first_page_column_list);
-  if (!opened) {
-    g_idle_add(password_dialog, g_steal_pointer(&dialog));
-  }
 
   return true;
 }

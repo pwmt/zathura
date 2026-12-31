@@ -76,12 +76,15 @@ unsigned int position_to_page_number(zathura_t* zathura, double pos_x, double po
     }
   }
 
+  const bool mirrored = zathura_document_widget_is_mirrored(doc_widget);
+
+  /* count the columns from the side of the first page */
   unsigned int col = 0;
   for (unsigned int i = 0; i < ncol; i++) {
     unsigned int col_pos, col_width;
-    zathura_document_widget_get_col(doc_widget, i, &col_pos, &col_width);
+    zathura_document_widget_get_col(doc_widget, mirrored ? ncol - 1 - i : i, &col_pos, &col_width);
 
-    if (pos_x * doc_width <= col_pos + col_width) {
+    if (mirrored ? pos_x * doc_width >= col_pos : pos_x * doc_width <= col_pos + col_width) {
       col = i;
       break;
     }
