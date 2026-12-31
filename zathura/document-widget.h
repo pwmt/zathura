@@ -631,6 +631,27 @@ void zathura_document_widget_page_position_to_document(ZathuraDocumentWidget* do
                                                        double* position_x, double* position_y);
 
 /**
+ * Get the position to store. It is relative to the whole document in every layout mode.
+ *
+ * @param document The document widget
+ * @param[out] position_x Horizontal position
+ * @param[out] position_y Vertical position
+ */
+void zathura_document_widget_get_stored_position(ZathuraDocumentWidget* document, double* position_x,
+                                                 double* position_y);
+
+/**
+ * Convert a stored position to the current layout mode.
+ *
+ * @param document The document widget
+ * @param page_id The page of the position
+ * @param[in,out] position_x Horizontal position
+ * @param[in,out] position_y Vertical position
+ */
+void zathura_document_widget_resolve_stored_position(ZathuraDocumentWidget* document, unsigned int page_id,
+                                                     double* position_x, double* position_y);
+
+/**
  * Set the position.
  *
  * Coordinates are relative to the whole document in grid mode and to the
