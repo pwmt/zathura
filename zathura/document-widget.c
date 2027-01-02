@@ -958,8 +958,9 @@ static void zathura_document_widget_size_allocate(GtkWidget* widget, int width, 
       priv->view_width  = width;
       zathura_document_widget_adjust_view(document);
 
-      /* the scale settled and the zoom is now fit so release the held render in this same frame */
-      if (priv->zathura->sync.initial_render_held == true && priv->zathura->sync.scale_settled == true) {
+      /* the size is final after the first paint or a scale change, render the held page now */
+      if (priv->zathura->sync.initial_render_held == true &&
+          (priv->zathura->sync.scale_settled == true || priv->zathura->sync.view_painted == true)) {
         priv->zathura->sync.initial_render_held = false;
         render_focused_page_now(priv->zathura);
       }
