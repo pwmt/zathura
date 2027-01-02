@@ -155,6 +155,9 @@ jobs:
           meson setup --prefix /usr girara/build girara
           ninja --verbose -C girara/build install
           rm -rf girara
+      # wayland-protocols is required to use waylands security-context-v1
+      - name: Install wayland-protocols
+        run: pacman -Sy --noconfirm wayland-protocols
       - name: Build and test
         run: |
           mkdir build
