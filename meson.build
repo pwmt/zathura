@@ -52,13 +52,14 @@ gio = dependency('gio-unix-2.0', version: '>=2.84', required: host_machine.syste
 gthread = dependency('gthread-2.0', version: '>=2.84')
 gmodule = dependency('gmodule-no-export-2.0', version: '>=2.84')
 gtk4 = dependency('gtk4', version: '>=4.18', include_type: 'system')
+gtk4_wayland = dependency('gtk4-wayland', include_type: 'system', required: false)
 json_glib = dependency('json-glib-1.0')
 cairo = dependency('cairo')
 magic = dependency('libmagic')
 sqlite = dependency('sqlite3', version: '>=3.35.0')
 xxhash = dependency('libxxhash')
 
-build_dependencies = [libm, girara, glib, gio, gthread, gmodule, gtk4, cairo, magic, json_glib, xxhash]
+build_dependencies = [libm, girara, glib, gio, gthread, gmodule, gtk4, gtk4_wayland, cairo, magic, json_glib, xxhash]
 
 # defines
 defines = [
@@ -190,6 +191,23 @@ if seccomp.found() or landlock or target_machine.system() == 'openbsd'
   if landlock
     sandbox_defines += '-DWITH_LANDLOCK'
     sandbox_sources += files('zathura/landlock.c')
+  endif
+  if gtk4_wayland.found()
+    wayland_protocols = dependency('wayland-protocols', version: '>=1.32', required: false)
+    wayland_scanner = find_program('wayland-scanner', native: true, required: false)
+    if not wayland_protocols.found() or not wayland_scanner.found()
+      error('zathura-sandbox needs wayland-protocols (>= 1.32) and wayland-scanner')
+    endif
+    protocol = wayland_protocols.get_variable('pkgdatadir') / 'staging/security-context/security-context-v1.xml'
+    sandbox_defines += '-DWITH_SECURITY_CONTEXT'
+    sandbox_sources += files('zathura/security-context.c')
+    foreach mode, output : {'client-header': 'client-protocol.h', 'private-code': 'protocol.c'}
+      sandbox_sources += custom_target(
+        input: protocol,
+        output: 'security-context-v1-' + output,
+        command: [wayland_scanner, mode, '@INPUT@', '@OUTPUT@'],
+      )
+    endforeach
   endif
 
   # zathura helper library

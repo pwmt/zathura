@@ -21,6 +21,9 @@
 #include <glib-unix.h>
 #include <gio/gunixinputstream.h>
 #endif
+#ifdef GDK_WINDOWING_WAYLAND
+#include <gdk/wayland/gdkwayland.h>
+#endif
 
 #include "bookmarks.h"
 #include "callbacks.h"
@@ -201,6 +204,12 @@ static bool get_view_ppi(zathura_t* zathura, double* view_ppi) {
   } else {
     // calculate ppi, knowing that 1 inch = 25.4 mm
     ppi = monitor_geom.width * 25.4 / width_mm;
+#ifdef GDK_WINDOWING_WAYLAND
+    /* without xdg-output gtk rounds the monitor scale up and reports too few pixels */
+    if (GDK_IS_WAYLAND_DISPLAY(display) && !gdk_wayland_display_query_registry(display, "zxdg_output_manager_v1")) {
+      ppi *= gdk_monitor_get_scale(monitor) / gdk_surface_get_scale(surface);
+    }
+#endif
   }
 
   /* gtk4 reports logical monitor pixels so ppi needs no device scale correction */
@@ -225,6 +234,8 @@ void zathura_update_view_ppi(zathura_t* zathura) {
     zathura_document_widget_set_viewport_ppi(zathura->ui.document_widget, ppi);
 
     if (zathura->ui.document_widget) {
+      /* the page sizes depend on the ppi and must be updated before the view is fitted */
+      zathura_document_widget_compute_layout(zathura->ui.document_widget);
       zathura_document_widget_adjust_view(zathura->ui.document_widget);
       zathura_document_widget_render_all(zathura->ui.document_widget);
       refresh_view(zathura);
