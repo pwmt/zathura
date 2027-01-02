@@ -475,7 +475,9 @@ severely limited when using the seccomp implementation. By default
 zathura-sandbox uses both seccomp and landlock to provide maximum isolation.
 (X11 is not supported by the full sandbox implementation and only covers a best
 effort isolation, X11 clients cannot be isolated and IPC with other X11 windows
-allows sandbox escape)
+allows sandbox escape. Wayland clients are only isolated if the compositor
+supports the security context protocol, zathura-sandbox prints a warning if it
+does not and a sandbox escape is possible)
 
 Known bugs
 ----------

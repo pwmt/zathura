@@ -22,6 +22,9 @@
 #ifdef WITH_LANDLOCK
 #include "landlock.h"
 #endif
+#ifdef WITH_SECURITY_CONTEXT
+#include "security-context.h"
+#endif
 /* SyncTeX needs D-Bus, which the sandbox disables, so it is unavailable there. */
 #if defined(WITH_SYNCTEX) && !defined(WITH_SANDBOX)
 #include "dbus-interface.h"
@@ -415,6 +418,13 @@ GIRARA_VISIBLE int main(int argc, char* argv[]) {
       return -1;
     }
   }
+
+#ifdef WITH_SECURITY_CONTEXT
+  if (!security_context_open_display()) {
+    girara_error("Failed to open the display.");
+    return -1;
+  }
+#endif
 
   /* run zathura as a GtkApplication */
   zathura_app_ctx_t ctx = {

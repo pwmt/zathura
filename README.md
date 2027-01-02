@@ -26,6 +26,8 @@ For building zathura, the following dependencies are also required:
 * `meson` (>= 1.5)
 * `gettext`
 * `pkgconf`
+* `wayland-protocols` (>= 1.32) and `wayland-scanner`: for `zathura-sandbox` on
+  Wayland
 
 The following dependencies are optional build-time only dependencies:
 
