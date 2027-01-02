@@ -920,8 +920,9 @@ static void initial_render_hold(zathura_t* zathura) {
   if (zathura->sync.initial_render_done == false && zathura->sync.initial_render_held == false) {
     zathura->sync.initial_render_held = true;
     zathura->sync.scale_settled       = false;
-    zathura->sync.view_painted        = false;
-    GdkFrameClock* clock              = gtk_widget_get_frame_clock(zathura->ui.view);
+    /* the view already has a size if the window was shown before the file was opened */
+    zathura->sync.view_painted = gtk_widget_get_width(zathura->ui.view) > 0;
+    GdkFrameClock* clock       = gtk_widget_get_frame_clock(zathura->ui.view);
     if (clock != NULL) {
       zathura->sync.initial_render_handler =
           g_signal_connect(clock, "after-paint", G_CALLBACK(cb_initial_render_after_paint), zathura);
